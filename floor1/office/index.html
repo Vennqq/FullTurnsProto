@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Floor 1 Office</title>
+<meta name="claude:search" content="A walkable virtual office where seven AI agents work, walk around, take coffee breaks and carry handoffs between desks, with day and night light that follows the real clock. Click an agent to chat with them in character, by typing or speaking, about their inbox, tasks and work orders, read live from a Google Sheet, and have them add tasks or handoffs after you confirm. Call a stand-up and they gather at the meeting table to report in turn. Similar to a cosy office sim, a team presence map or a chat with AI coworkers.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a warm, lived-in office you can walk into and talk to, still exact about the work.
+   IDEA: a dollhouse cut-away of the Floor 1 office, oak floor, city windows, staff going about the day.
+   PICTURE: the office scene full-bleed: sky that follows the clock, seven desks with chairs and lamps, coffee bar, lounge, meeting table, your glass office.
+   COLOUR and TYPE: prussian #0b4f8a wall, honey oak floor, white desks, carmine #c1121f for waiting; Literata titles, Inter body.
+   LAYOUT: compact title row with figures, the scene, mail chute strip, team detail beside the feed; chat slides in from the right, full screen on phones. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e8ebf1);--mute:light-dark(#5b6270,#9aa3b2);--line:light-dark(#dfe3ea,#262c36);--card:light-dark(#fff,#161a21);--rail:light-dark(#f3f5f8,#12161c);--pr:light-dark(#0b4f8a,#6fb0ec);--prs:light-dark(#e7f0f9,#14273a);--cr:light-dark(#c1121f,#ff6b74);--crs:light-dark(#fbe9ea,#3a1518);--ok:light-dark(#1d6b3a,#6fd39a);--oks:light-dark(#e6f4ea,#12291b);
+ --wall:light-dark(#0b4f8a,#0a2440);--wall2:light-dark(#093f6e,#071a2f);--wood:light-dark(#e3c69c,#3b2f24);--woodl:light-dark(#d4b385,#31271e);--woodd:light-dark(#c9a473,#2a211a);--top:light-dark(#fbfbfc,#3a4250);--front:light-dark(#e4e8ee,#2a303a);--rug:light-dark(#c9dcef,#1d2f45);--rug2:light-dark(#efd9c8,#3b2a22);--glass:light-dark(rgba(11,79,138,.06),rgba(111,176,236,.07))}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Literata,Georgia,serif;font-weight:600;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(30px,4vw,44px)}h2{font-size:22px}h3{font-size:18px}
+a{color:var(--pr)}
+.band{padding:clamp(18px,2.6vw,36px) max(4vw,16px)}.in{max-width:1240px;margin:0 auto}
+header.band{padding-bottom:16px}
+.hd{display:flex;flex-wrap:wrap;gap:14px 24px;align-items:end;justify-content:space-between}
+.sub{color:var(--mute);font-size:14px;margin-top:6px}
+.btns{display:flex;flex-wrap:wrap;gap:10px}
+.btn,button{font:inherit;font-size:16px;font-weight:500;min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:8px;text-decoration:none;white-space:nowrap}
+.btn.pri,button.pri{background:var(--pr);border-color:var(--pr);color:var(--bg)}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid var(--pr);outline-offset:2px}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:18px}
+.fig{border-top:3px solid var(--pr);padding:8px 2px 0}.fig b{display:block;font:600 clamp(24px,2.8vw,32px)/1.1 Literata,Georgia,serif}.fig span{color:var(--mute);font-size:14px}
+.fig.alert{border-color:var(--cr)}.fig.alert b{color:var(--cr)}
+.msg{padding:12px 16px;border-radius:10px;background:var(--prs);margin-top:14px;display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between}.msg.bad{background:var(--crs)}
+.stagewrap{background:var(--wall2)}
+.stage{max-width:1440px;margin:0 auto;overflow-x:auto}
+#scene{display:block;width:100%;min-width:780px;height:auto;aspect-ratio:1200/680;cursor:crosshair;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#scene:focus-visible{outline:3px solid #fff;outline-offset:-3px}
+.ag{cursor:pointer}
+.tagt{font:600 12px Inter,sans-serif}.bubt{font:500 13px Inter,sans-serif}.plate{font:600 10px Inter,sans-serif;letter-spacing:.02em}
+.hud .tag{opacity:0;transition:opacity .2s}.hud.show .tag{opacity:1}
+@media(prefers-reduced-motion:no-preference){.steam path{animation:st 3s ease-in-out infinite}.steam path:nth-child(2){animation-delay:1s}.steam path:nth-child(3){animation-delay:2s}@keyframes st{0%{opacity:0;transform:translateY(6px)}40%{opacity:.7}100%{opacity:0;transform:translateY(-12px)}}
+ .sway{animation:sw 6s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 100%}@keyframes sw{50%{transform:rotate(2deg)}}}
+.hint{display:flex;flex-wrap:wrap;gap:10px 18px;justify-content:space-between;align-items:center;padding:10px max(4vw,16px);background:light-dark(#dbe8f5,#101c2a);font-size:14px;color:light-dark(#22466b,#9cc8f2)}
+.chute{display:flex;gap:10px;overflow-x:auto;flex:1 1 300px;justify-content:flex-end;padding:2px 0}
+.env{flex:none;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:5px 10px;font-size:13px;white-space:nowrap;border-left:4px solid var(--c,var(--pr))}
+.env.fail{border-left-color:var(--cr)}.env small{color:var(--mute)}
+.cols{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:28px;max-width:1240px;margin:0 auto}
+.panel{border-top:3px solid var(--pr);padding-top:12px}
+.role{color:var(--mute);margin:6px 0 12px}
+.kv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}.kv div{background:var(--rail);border-radius:10px;padding:10px}.kv b{display:block;font:600 22px/1.1 Literata,serif}.kv span{font-size:13px;color:var(--mute)}
+.list{list-style:none;margin:0;padding:0}
+.list li{padding:10px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px}
+.list .tm{font-size:13px;color:var(--mute);white-space:nowrap;text-align:right;padding-top:2px}
+.list .who{font-weight:600}.who i{font-style:normal;display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:var(--c)}
+.list .d{font-size:14px;color:var(--mute);overflow-wrap:anywhere}
+.list li.empty{color:var(--mute);font-size:14px;display:block}
+.roster{display:grid;gap:8px}.roster button{justify-content:space-between;width:100%;gap:10px;white-space:normal;text-align:left;padding:8px 14px}
+.roster small{color:var(--mute);font-size:13px;font-weight:400;text-align:right}
+.feedh{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.chip{font-size:13px;padding:2px 8px;border-radius:99px;background:var(--prs);color:var(--pr);white-space:nowrap}.chip.bad{background:var(--crs);color:var(--cr)}
+.note{font-size:14px;color:var(--mute);max-width:75ch}
+.chat{position:fixed;top:0;right:0;bottom:0;width:min(440px,100%);background:var(--bg);border-left:1px solid var(--line);box-shadow:-12px 0 40px rgba(0,0,0,.18);display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;z-index:20;transform:translateX(105%);transition:transform .25s ease;visibility:hidden}
+.chat.on{transform:none;visibility:visible}
+.ch{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:12px;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line);border-top:5px solid var(--c)}
+.ch svg{width:56px;height:56px;border-radius:50%;background:var(--rail)}
+.ch h2{font-size:20px}.ch .sub{margin-top:2px}
+.ch .x{display:flex;gap:6px}.ch .x button{padding:0 12px}
+.log{overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px;overscroll-behavior:contain}
+.m{max-width:88%;padding:9px 13px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px}
+.m.ag{background:var(--rail);border-top-left-radius:4px;align-self:flex-start;border-left:3px solid var(--c)}
+.m.me{background:var(--pr);color:var(--bg);border-top-right-radius:4px;align-self:flex-end}
+.m.note{align-self:center;background:var(--oks);color:var(--ok);font-size:13px;border-radius:12px;padding:5px 12px;max-width:100%;text-align:center}
+.m.err{align-self:center;background:var(--crs);color:var(--cr);font-size:13px}
+.act{align-self:stretch;border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--card);border-left:4px solid var(--c)}
+.act h3{font-size:16px;margin-bottom:6px}.act dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;margin:0 0 10px;font-size:14px}.act dt{color:var(--mute)}.act dd{margin:0;overflow-wrap:anywhere}
+.act .b{display:flex;gap:8px;flex-wrap:wrap}.act .st{font-size:13px;color:var(--mute);margin:6px 0 0}
+.dots span{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--mute);margin-right:4px;animation:dt 1s infinite}.dots span:nth-child(2){animation-delay:.15s}.dots span:nth-child(3){animation-delay:.3s}@keyframes dt{50%{opacity:.25}}
+.quick{display:flex;gap:8px;overflow-x:auto;padding:8px 16px 0}.quick button{min-height:36px;font-size:14px;border-radius:99px;padding:0 12px;flex:none}
+.send{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:10px 16px 16px}
+.send textarea{font:inherit;font-size:16px;min-height:44px;max-height:120px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);resize:none}
+.cnote{font-size:12px;color:var(--mute);grid-column:1/-1}
+.send.mic{grid-template-columns:minmax(0,1fr) auto auto}#micB[aria-pressed=true]{background:var(--cr);border-color:var(--cr);color:#fff}
+.toasts{position:fixed;left:16px;bottom:16px;display:grid;gap:8px;z-index:15;max-width:min(380px,calc(100% - 32px))}
+.toast{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:10px;padding:10px 14px;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.15)}
+.toast b{display:block}
+@media(prefers-reduced-motion:no-preference){.toast{animation:tin .3s ease}@keyframes tin{from{opacity:0;transform:translateY(10px)}}}
+.su{background:var(--prs);border-radius:12px;padding:14px 16px;margin-bottom:18px}.su h3{margin-bottom:6px}.su ol{margin:0;padding-left:20px}.su li{padding:3px 0}.su li.now{font-weight:600}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}.kv b{font-size:18px}.chute{justify-content:flex-start}.chat{width:100%;border-left:0}}
+</style>
+</head><body>
+<header class="band"><div class="in">
+ <div class="hd">
+  <div><h1>Floor 1 office</h1><div class="sub" id="sync">Connecting to Floor 1 HQ…</div></div>
+  <div class="btns"><a class="btn" href="https://claude.ai/artifact/ShdMJ546YZpZ8sQujvCGZy#work-orders">Work order board</a><a class="btn" href="https://claude.ai/artifact/ShdMJ546YZpZ8sQujvCGZy#tasks">Task board</a><button id="refresh">Refresh</button></div>
+ </div>
+ <div class="figs" id="figs"></div>
+ <div id="msg"></div>
+</div></header>
+<section class="stagewrap" aria-label="Office floor">
+ <div class="stage"><svg id="scene" viewBox="0 0 1200 680" tabindex="0" role="application" aria-label="Floor 1 office. Click the floor or use the arrow keys to walk. Click an agent to talk to them.">
+  <defs>
+   <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop id="sk1" offset="0" stop-color="#6fb6ee"/><stop id="sk2" offset="1" stop-color="#d6efff"/></linearGradient>
+   <pattern id="planks" width="180" height="30" patternUnits="userSpaceOnUse"><rect width="180" height="30" style="fill:var(--wood)"/><rect y="15" width="180" height="15" style="fill:var(--woodl)" opacity=".55"/><path d="M0 14.5h180M0 29.5h180M70 0v15M150 15v15" style="stroke:var(--woodd)" stroke-width="1.2"/></pattern>
+   <radialGradient id="lampg"><stop offset="0" stop-color="#ffd98a" stop-opacity=".75"/><stop offset="1" stop-color="#ffd98a" stop-opacity="0"/></radialGradient>
+   <radialGradient id="scrg"><stop offset="0" stop-color="#9fd0ff" stop-opacity=".5"/><stop offset="1" stop-color="#9fd0ff" stop-opacity="0"/></radialGradient>
+   <clipPath id="win"><rect x="130" y="16" width="160" height="66" rx="3"/><rect x="330" y="16" width="160" height="66" rx="3"/><rect x="530" y="16" width="160" height="66" rx="3"/></clipPath>
+  </defs>
+  <g id="bg"></g><g id="world"></g><rect id="night" width="1200" height="680" fill="#071230" opacity="0" pointer-events="none"/><g id="glows" pointer-events="none" style="mix-blend-mode:screen"></g><g id="hud"></g>
+ </svg></div>
+ <div class="hint"><span style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><button id="standup" class="pri">Call a stand-up</button><span><b>Click an agent</b> to talk to them. <b>Click the floor</b> or the arrow keys to walk.</span></span><div class="chute" id="chute"></div></div>
+</section>
+<main class="band">
+ <div class="cols">
+  <section class="panel" id="desk" aria-live="polite"></section>
+  <section class="panel">
+   <div class="feedh"><h2 id="feedT">Live activity</h2><span class="sub" id="feedS"></span></div>
+   <ul class="list" id="feed"></ul>
+  </section>
+ </div>
+ <p class="note in" style="margin-top:28px">Agents with something logged in the last 20 minutes, or with handoffs in their inbox, stay at their desks. The rest move around the office, and an agent carrying an envelope is walking an open handoff to the desk it was sent to. Chats are answered by Claude speaking as each agent, using only what is in the Floor 1 HQ sheet. Agents can't send email or WhatsApp messages from here. They can add a task or a handoff to the sheet, but only after you press its button, and each one is also written to the Audit Log. Your chats are kept only in this browser.</p>
+</main>
+<aside class="chat" id="chat" aria-label="Chat" aria-hidden="true">
+ <div class="ch" id="chHead"></div>
+ <div class="log" id="log" aria-live="polite"></div>
+ <div class="quick" id="quick"></div>
+ <form class="send" id="sendF"><textarea id="inp" rows="1" placeholder="Message" aria-label="Message"></textarea><button id="micB" type="button" hidden aria-pressed="false" aria-label="Talk instead of typing">Mic</button><button class="pri" id="sendB" type="submit">Send</button><div class="cnote" id="cnote"></div></form>
+</aside>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script>
+{
+const SHEET='1LrDMPeFNaXe7nHtgZjwxiE0jsHE_gxLsG0GpMmuRpA8',SRV='Google Sheets',NS='http://www.w3.org/2000/svg';
+const AG=[
+ {id:'wa',name:'WhatsApp Manager',sh:'WhatsApp',c:'#1f9d55',hair:'#2b1d14',hs:'curly',skin:'#8d5a3b',acc:'phone',voice:'rounded',k:['whatsapp'],ic:'chat',role:'Reads client and crew WhatsApp chats and passes on anything that needs action.',lim:'There is no WhatsApp connection set up for Floor 1 yet, so you cannot read or send any WhatsApp messages and you have none to report. If asked about WhatsApp messages, say that plainly and suggest the owner connect a WhatsApp service so you can start working.',q:['Any client messages?']},
+ {id:'em',name:'Email Manager',sh:'Email',c:'#d0532b',hair:'#6b3b1f',hs:'long',skin:'#f1cfb0',acc:'headset',voice:'airy',k:['email','mail','gmail'],ic:'mail',role:'Sorts and labels the inbox, and turns new work orders, payments and requests into handoffs.',lim:'From this chat you cannot open or send email; you only see what has been logged in the HQ sheet.',q:['Anything that needs a reply?']},
+ {id:'wo',name:'Work Order Manager',sh:'Work Orders',c:'#1d64b0',hair:'#1a1a1a',hs:'short',skin:'#c68e62',acc:'hardhat',voice:'buttery',k:['workorder','wo manager','womanager'],ic:'clip',role:'Opens, schedules and closes work orders on the board.',lim:'From this chat you can read work orders but not edit them; the owner edits them on the Work Order Board.',q:['Which jobs need scheduling?']},
+ {id:'ca',name:'Calendar Manager',sh:'Calendar',c:'#7b4bc4',hair:'#c79b4a',hs:'bun',skin:'#e6bd98',acc:'glasses',voice:'glassy',k:['calendar'],ic:'cal',role:'Books jobs on the calendar and keeps crews from double booking.',lim:'From this chat you cannot open or change the calendar; you only see scheduled dates in the HQ sheet.',q:["What's scheduled this week?"]},
+ {id:'dr',name:'Drive Manager',sh:'Drive',c:'#c99400',hair:'#3b2a20',hs:'side',skin:'#b07a52',acc:'badge',voice:'rounded',k:['drive'],ic:'folder',role:'Keeps a Drive folder per job and files photos, forms and invoices.',lim:'From this chat you cannot open Drive; you only see folder links and docs status in the HQ sheet.',q:['Which jobs are missing docs?']},
+ {id:'bk',name:'Bookkeeper',sh:'Bookkeeper',c:'#0f8a8a',hair:'#8a8a8a',hs:'bald',skin:'#e0ac82',acc:'bowtie',voice:'buttery',k:['bookkeep','accountant'],ic:'coin',role:'Drafts invoices, tracks payments and follows up on collections.',lim:'From this chat you cannot open Square or send invoices; you only see the Invoices and Work Orders tabs.',q:["What's unpaid?"]},
+ {id:'tm',name:'Task Master',sh:'Task Master',c:'#c1121f',hair:'#24180f',hs:'short',skin:'#6e4630',acc:'clipboard',voice:'glassy',k:['taskmaster','task master'],ic:'check',role:'Keeps the task list moving and sends the 5 PM daily report.',lim:'From this chat you can read tasks and propose new ones.',q:["What's overdue?"]}];
+const SEATS=[[110,220],[280,220],[450,220],[620,220],[110,485],[280,485],[450,485]];
+AG.forEach((a,i)=>{a.seat={x:SEATS[i][0],y:SEATS[i][1]}});
+const AISLE=350,SIDE=-62,SC=1.2;
+const POI=[{x:930,y:212,t:'Coffee break'},{x:1035,y:212,t:'Getting some water'},{x:1085,y:385,t:'Thinking it over'},{x:207,y:132,t:'Looking out the window'},{x:547,y:132,t:'Stretching my legs'},{x:785,y:512,t:'Planning at the table'},{x:975,y:512,t:'Planning at the table'},{x:880,y:590,t:'Team huddle'},{x:700,y:618,t:'Watering the plant'},{x:380,y:612,t:'Reading the notice board'}];
+const TKC=["Task ID","Title","Description","Date Created","Deadline","Priority","Assigned To","Status","Related WO / Client","Source","Completion Notes","Date Completed","Last Updated","Updated By"];
+const $=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>String(s||'').toLowerCase().replace(/[^a-z0-9 ]/g,'');
+const who=s=>{const n=norm(s),m=n.replace(/ /g,'');return AG.find(a=>a.k.some(k=>k.includes(' ')?n.includes(k):m.includes(k)))||null};
+const pad=n=>String(n).padStart(2,'0'),todayD=()=>{const d=new Date();d.setHours(0,0,0,0);return d};
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())},stamp=()=>{const d=new Date();return today()+' '+pad(d.getHours())+':'+pad(d.getMinutes())};
+function pt(s){s=String(s||'').trim();if(!s)return null;let m;
+ if(/^\d{5}(\.\d+)?$/.test(s)){const u=new Date(Date.UTC(1899,11,30)+Math.round(+s*864e5));return new Date(u.getUTCFullYear(),u.getUTCMonth(),u.getUTCDate(),u.getUTCHours(),u.getUTCMinutes())}
+ if(m=/^(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d?):(\d\d))?/.exec(s))return new Date(+m[1],m[2]-1,+m[3],+(m[4]||0),+(m[5]||0));
+ const d=new Date(s);return isNaN(d)?null:d}
+const MO=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function rel(d){if(!d)return '';const m=Math.round((Date.now()-d)/6e4);if(m<1)return 'just now';if(m<60)return m+' min ago';if(d>=todayD())return pad(d.getHours())+':'+pad(d.getMinutes());return MO[d.getMonth()]+' '+d.getDate()}
+const hm=d=>pad(d.getHours())+':'+pad(d.getMinutes());
+const DONE=['done','processed','complete','completed','closed','cancelled','canceled','rejected','failed','error'],FAIL=['failed','error','rejected'];
+let mcp=null,sample=null,tts=null,sel=null,chatId=null,loaded=false,syncAt=null;const ST={},D={AU:[],HO:[],TK:[],RF:[],WO:[],IN:[],CL:[]};
+const vals=p=>(p&&(p.values||(p.content&&p.content.values)))||[];
+const objs=rows=>{const h=(rows[0]||[]).map(x=>String(x).trim());return rows.slice(1).map(r=>{const o={};h.forEach((c,j)=>o[c]=String(r[j]??'').trim());return o}).filter(o=>Object.values(o).some(Boolean))};
+/* ---------- data model ---------- */
+function feed(){const ev=[];
+ D.AU.forEach(r=>{const a=who(r.Actor),t=pt(r.Time);if(!t)return;const ch=r.Field?`${r.Field}${r['New Value']?': '+(r['Old Value']?r['Old Value']+' → ':'')+r['New Value']:''}`:'';
+  ev.push({t,a,actor:r.Actor||'Unknown',txt:r.Note||ch||'Updated a record',sub:[r['Record Type'],r['Record ID']].filter(Boolean).join(' ')+(r.Note&&ch?' · '+ch:'')})});
+ D.HO.forEach(h=>{const f=who(h.From),to=who(h.To),t=pt(h.Time);
+  if(t)ev.push({t,a:f,actor:h.From||'Unknown',txt:`Handed ${h.Type?h.Type.toLowerCase()+' ':''}to ${h.To||'someone'}`,sub:[h.Reference,h.Payload].filter(Boolean).join(' · ')});
+  const p=pt(h['Processed At']),bad=FAIL.includes(norm(h.Status));if(p)ev.push({t:p,a:to,actor:h.To||'Unknown',txt:`${bad?'Could not finish':'Finished'} handoff from ${h.From||'someone'}`,sub:[h.Reference,h.Result].filter(Boolean).join(' · '),bad})});
+ return ev.sort((x,y)=>y.t-x.t)}
+const openH=h=>!DONE.includes(norm(h.Status)),openT=t=>!['done','cancelled'].includes(norm(t.Status));
+function stats(a,F){const acts=[];
+ D.AU.forEach(r=>{if(who(r.Actor)===a)acts.push(pt(r.Time))});
+ D.HO.forEach(h=>{if(who(h.From)===a)acts.push(pt(h.Time));if(who(h.To)===a&&h['Processed At'])acts.push(pt(h['Processed At']))});
+ const last=acts.filter(Boolean).sort((x,y)=>y-x)[0]||null,mins=last?(Date.now()-last)/6e4:1e9;
+ const inbox=D.HO.filter(h=>who(h.To)===a&&openH(h)),sent=D.HO.filter(h=>who(h.From)===a&&openH(h));
+ const failed=D.HO.filter(h=>(who(h.To)===a||who(h.From)===a)&&FAIL.includes(norm(h.Status))&&pt(h['Processed At']||h.Time)>=todayD());
+ const todayN=D.AU.filter(r=>who(r.Actor)===a&&pt(r.Time)>=todayD()).length;
+ const tasks=D.TK.filter(t=>who(t['Assigned To'])===a&&openT(t));
+ const state=mins<=20?'working':last&&last>=todayD()?'idle':'quiet';
+ const lab=state==='working'?'Busy at the desk':state==='idle'?'Last active at '+hm(last):last?'Nothing logged yet today':'No activity logged yet';
+ return {last,inbox,sent,failed,today:todayN,tasks,state,lab,lastEv:(F||feed()).find(e=>e.a===a)}}
+function restat(){const F=feed();AG.forEach(a=>ST[a.id]=stats(a,F))}
+/* ---------- scene: furniture ---------- */
+const el=(tag,attrs,parent)=>{const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);parent&&parent.appendChild(e);return e};
+const ICON={chat:'<path d="M-9-6h18v10h-10l-5 4v-4h-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+ mail:'<rect x="-9" y="-6" width="18" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M-9-6l9 7 9-7" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+ clip:'<rect x="-7" y="-7" width="14" height="15" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M-4-1h8M-4 3h6" stroke="currentColor" stroke-width="1.8"/>',
+ cal:'<rect x="-8" y="-6" width="16" height="14" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M-8-2h16M-4-8v4M4-8v4" stroke="currentColor" stroke-width="1.8"/>',
+ folder:'<path d="M-9-6h6l2 2h10v11h-18z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+ coin:'<circle r="7.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M0-4v8M-3 0h6" stroke="currentColor" stroke-width="1.8"/>',
+ check:'<path d="M-9-5l2 2 3-4M-9 3l2 2 3-4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M-1-4h10M-1 4h10" stroke="currentColor" stroke-width="1.8"/>'};
+const V=n=>`style="fill:var(--${n})"`;
+const plant=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})"><ellipse cy="2" rx="18" ry="5" fill="#000" opacity=".15"/><path d="M-15-22h30l-4 24h-22z" fill="#b6643a"/><path d="M-15-22h30v4h-30z" fill="#9a5230"/><g class="sway"><path d="M0-22c-4-20-18-26-22-40 10 2 20 14 22 30 2-18 6-30 16-38 0 16-8 30-14 46" fill="#2f8f4e"/><path d="M0-22c2-16 10-24 22-30-2 14-10 24-20 32M0-22c-6-10-16-14-24-16 4 10 12 16 22 18" fill="#3aa35b"/></g></g>`;
+function drawBg(){const g=$('#bg');
+ const sky=`<g clip-path="url(#win)"><rect x="120" y="10" width="580" height="80" fill="url(#sky)"/><g id="stars" opacity="0">${Array.from({length:26},(_,i)=>`<circle cx="${135+((i*97)%550)}" cy="${20+((i*37)%40)}" r="${i%3?1:1.5}" fill="#fff"/>`).join('')}</g>
+  <circle id="sun" r="12" fill="#ffe9a8"/><g fill="#5c7ea3" opacity=".55" id="city">${[[130,52,30],[162,40,22],[186,58,40],[228,34,18],[248,50,36],[288,44,30],[320,60,26],[348,38,24],[374,52,34],[410,30,20],[432,48,30],[464,56,40],[506,42,26],[534,36,30],[566,54,22],[590,44,34],[626,30,26],[654,50,40]].map(([x,y,w])=>`<rect x="${x}" y="${y}" width="${w}" height="${90-y}"/>`).join('')}</g>
+  <g id="cityl" fill="#ffe29a" opacity="0">${Array.from({length:40},(_,i)=>`<rect x="${136+((i*53)%540)}" y="${50+((i*29)%28)}" width="3" height="3"/>`).join('')}</g></g>`;
+ g.innerHTML=`<rect width="1200" height="680" fill="url(#planks)"/><rect width="1200" height="104" ${V('wall')}/><rect y="78" width="1200" height="26" ${V('wall2')}/><rect y="100" width="1200" height="6" fill="#000" opacity=".22"/>
+ ${sky}${[130,330,530].map(x=>`<path d="M${x+80} 16v66M${x} 49h160" style="stroke:var(--wall)" stroke-width="4"/><rect x="${x}" y="16" width="160" height="66" rx="3" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="2.5"/><rect x="${x-6}" y="82" width="172" height="6" rx="2" fill="#fff" opacity=".8"/>`).join('')}
+ <rect x="36" y="22" width="62" height="62" rx="4" fill="#fff"/><text x="67" y="42" text-anchor="middle" class="plate" fill="#0b4f8a">FLOOR</text><text x="67" y="74" text-anchor="middle" font-family="Literata,serif" font-weight="600" font-size="28" fill="#0b4f8a">1</text>
+ <g transform="translate(772 48)"><circle r="28" fill="#fff"/><circle r="28" fill="none" stroke="#10131a" stroke-width="3.5"/>${Array.from({length:12},(_,i)=>`<path d="M0-23v4" stroke="#10131a" stroke-width="2" transform="rotate(${i*30})"/>`).join('')}<path id="hH" d="M0 0V-13" stroke="#10131a" stroke-width="4" stroke-linecap="round"/><path id="mH" d="M0 0V-20" stroke="#10131a" stroke-width="2.5" stroke-linecap="round"/><circle r="3" fill="#c1121f"/></g>
+ <rect x="846" y="12" width="262" height="76" rx="5" fill="#fbfcfd" stroke="#b8c2cc" stroke-width="3"/><rect x="846" y="84" width="262" height="6" rx="2" fill="#b8c2cc"/>
+ <text x="862" y="34" class="plate" font-size="12" fill="#0b4f8a">TODAY ON FLOOR 1</text><text id="wb1" x="862" y="55" font-size="13" font-family="Inter,sans-serif" fill="#10131a"></text><text id="wb2" x="862" y="74" font-size="13" font-family="Inter,sans-serif" fill="#c1121f"></text>
+ <rect x="1130" y="20" width="44" height="60" rx="3" fill="#fff" opacity=".9"/><path d="M1138 66l10-18 8 12 6-8 6 14z" fill="#2f8f4e"/><circle cx="1162" cy="34" r="5" fill="#e3a72f"/>
+ <rect x="830" y="230" width="350" height="190" rx="18" ${V('rug2')} opacity=".85"/><rect x="842" y="242" width="326" height="166" rx="12" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="2" stroke-dasharray="6 6"/>
+ <ellipse cx="880" cy="520" rx="170" ry="84" ${V('rug')}/><ellipse cx="880" cy="520" rx="150" ry="70" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="2"/>
+ <rect x="990" y="446" width="204" height="230" ${V('glass')} stroke="#8fb6dc" stroke-width="3"/><path d="M992 446h30M1078 446h114" stroke="#cfe3f5" stroke-width="6" opacity=".6"/><text x="1092" y="668" text-anchor="middle" class="plate" fill="#5b8fbf">YOUR OFFICE</text>
+ <g transform="translate(330 556)"><rect x="-4" y="-4" width="108" height="52" rx="4" fill="#8a6a45"/><rect width="100" height="44" rx="3" fill="#c9a473"/><rect x="8" y="6" width="22" height="16" fill="#fff8b8" transform="rotate(-4 19 14)"/><rect x="38" y="8" width="22" height="16" fill="#cfe8ff"/><rect x="68" y="5" width="22" height="16" fill="#ffd2d2" transform="rotate(5 79 13)"/><rect x="20" y="26" width="22" height="14" fill="#d7f5d9"/><rect x="54" y="27" width="22" height="14" fill="#fff8b8" transform="rotate(-3 65 34)"/></g>`;
+ const W=$('#world'),stat=(y,svg)=>{const s=el('g',{},W);s.innerHTML=svg;s.dataset.y=y;return s};
+ const lampPts=[];
+ AG.forEach(a=>{const {x,y}=a.seat,dx=x+12;
+  stat(y-3,`<g transform="translate(${x} ${y})"><rect x="-17" y="-48" width="34" height="38" rx="9" fill="#2d3340"/><rect x="-14" y="-45" width="28" height="6" rx="3" fill="#4a5260"/><rect x="-19" y="-14" width="38" height="10" rx="4" fill="#3a414e"/></g>`);
+  lampPts.push({x:dx+60,y:y-34});
+  a.deskG=stat(y+1,`<ellipse cx="${dx}" cy="${y+32}" rx="66" ry="7" fill="#000" opacity=".13"/>
+  <rect x="${dx-52}" y="${y-2}" width="6" height="32" fill="#3a414e"/><rect x="${dx+46}" y="${y-2}" width="6" height="32" fill="#3a414e"/>
+  <rect x="${x+16}" y="${y-52}" width="48" height="32" rx="3" fill="#1e232b"/><rect class="scr" x="${x+19}" y="${y-49}" width="42" height="25" rx="1.5" fill="#3c4350"/><g class="ico" transform="translate(${x+40} ${y-36.5})" color="#8b93a1">${ICON[a.ic]}</g><rect x="${x+36}" y="${y-20}" width="8" height="6" fill="#1e232b"/><rect x="${x+28}" y="${y-15}" width="24" height="3" rx="1" fill="#1e232b"/>
+  <path d="M${dx+44} ${y-14}l4-20 10-6" fill="none" stroke="#2d3340" stroke-width="2.5"/><path d="M${dx+52} ${y-44}l14 4-4 8-14-4z" fill="${a.c}"/><rect x="${dx+38}" y="${y-16}" width="14" height="3" rx="1" fill="#2d3340"/>
+  <rect x="${dx-58}" y="${y-15}" width="116" height="13" rx="2.5" ${V('top')}/><rect x="${dx-58}" y="${y-15}" width="116" height="2" fill="#fff" opacity=".7"/><rect x="${dx-54}" y="${y-2}" width="108" height="24" ${V('front')}/><rect x="${dx-54}" y="${y-2}" width="108" height="3" fill="#000" opacity=".12"/>
+  <rect x="${dx-50}" y="${y-22}" width="18" height="8" rx="1" fill="#fff" stroke="#cfd5dd"/><rect x="${dx-48}" y="${y-26}" width="16" height="5" rx="1" fill="${a.c}" opacity=".55"/>
+  <g transform="translate(${dx-22} ${y-15})"><rect x="-5" y="-10" width="10" height="10" rx="2" fill="#fff" stroke="#cfd5dd"/><path d="M5-7c4 0 4 5 0 5" fill="none" stroke="#cfd5dd" stroke-width="1.5"/></g>
+  <rect x="${dx-40}" y="${y+4}" width="80" height="14" rx="2" fill="#fff"/><rect x="${dx-40}" y="${y+4}" width="4" height="14" fill="${a.c}"/><text x="${dx+2}" y="${y+14.5}" text-anchor="middle" class="plate" fill="#10131a">${esc(a.sh.toUpperCase())}</text>
+  <g class="tro" style="display:none"><path d="M${dx-34} ${y-30}h14v5a7 7 0 0 1-14 0z" fill="#e3a72f"/><path d="M${dx-34} ${y-28}h-3a3 3 0 0 0 3 5M${dx-20} ${y-28}h3a3 3 0 0 1-3 5" fill="none" stroke="#e3a72f" stroke-width="1.5"/><rect x="${dx-29}" y="${y-19}" width="4" height="3" fill="#c98f1f"/><rect x="${dx-32}" y="${y-16}" width="10" height="2" fill="#8a6a45"/></g><g class="bdg" style="display:none"><circle cx="${dx+54}" cy="${y-16}" r="12" fill="#c1121f" stroke="#fff" stroke-width="2"/><text class="bdt" x="${dx+54}" y="${y-11.5}" text-anchor="middle" font-size="12" font-family="Inter,sans-serif" font-weight="600" fill="#fff"></text></g>`)});
+ stat(170,`<rect x="880" y="114" width="110" height="50" rx="3" fill="#4a505b"/><rect x="886" y="104" width="98" height="12" rx="2" fill="#2d3340"/><rect x="895" y="122" width="40" height="30" rx="3" fill="#20242b"/><circle cx="927" cy="130" r="2.5" fill="#2fbf6a"/><rect x="908" y="138" width="14" height="12" rx="1" fill="#fff"/><g class="steam" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".8"><path d="M912 132c-3-4 3-6 0-10"/><path d="M916 132c-3-4 3-6 0-10"/><path d="M920 132c-3-4 3-6 0-10"/></g>
+  <circle cx="955" cy="140" r="8" fill="#c1121f"/><circle cx="972" cy="142" r="6" fill="#e3a72f"/><rect x="872" y="162" width="126" height="9" rx="2" ${V('top')}/><rect x="876" y="171" width="118" height="22" ${V('front')}/>`);
+ stat(172,`<rect x="1022" y="98" width="28" height="32" rx="9" fill="#a8d8f5" opacity=".9"/><rect x="1018" y="128" width="36" height="46" rx="4" fill="#e9edf2" stroke="#b8c2cc" stroke-width="2"/><rect x="1028" y="138" width="7" height="5" fill="#4a90d0"/><rect x="1038" y="138" width="7" height="5" fill="#c1121f"/>`);
+ stat(362,`<ellipse cx="1085" cy="364" rx="80" ry="8" fill="#000" opacity=".12"/><rect x="1015" y="300" width="140" height="30" rx="12" fill="#0b4f8a"/><rect x="1022" y="306" width="62" height="22" rx="8" fill="#1d64b0"/><rect x="1088" y="306" width="62" height="22" rx="8" fill="#1d64b0"/><rect x="1012" y="326" width="146" height="30" rx="9" fill="#0b4f8a"/><rect x="1004" y="310" width="18" height="48" rx="8" fill="#093f6e"/><rect x="1150" y="310" width="18" height="48" rx="8" fill="#093f6e"/><rect x="1030" y="314" width="20" height="16" rx="5" fill="#e3a72f" transform="rotate(-10 1040 322)"/>`);
+ stat(402,`<rect x="1050" y="384" width="70" height="8" rx="3" fill="#8a6a45"/><rect x="1056" y="392" width="4" height="12" fill="#6b5236"/><rect x="1110" y="392" width="4" height="12" fill="#6b5236"/><rect x="1064" y="378" width="16" height="7" fill="#fff"/><circle cx="1100" cy="380" r="5" fill="#fff"/>`);
+ stat(380,`<rect x="852" y="272" width="4" height="108" fill="#2d3340"/><path d="M838 272h32l-6-22h-20z" fill="#fff4d6" stroke="#d8c08a"/><ellipse cx="854" cy="381" rx="14" ry="4" fill="#2d3340"/>`);lampPts.push({x:854,y:262,big:1});
+ stat(522,`<ellipse cx="880" cy="508" rx="84" ry="30" ${V('top')}/><path d="M796 508v8a84 30 0 0 0 168 0v-8a84 30 0 0 1-168 0z" ${V('front')}/><rect x="872" y="540" width="16" height="22" fill="#3a414e"/><rect x="848" y="494" width="34" height="22" rx="2" fill="#2d3340"/><rect x="850" y="496" width="30" height="16" fill="#1d64b0"/><rect x="900" y="498" width="22" height="16" fill="#fff" transform="rotate(-10 911 506)"/><circle cx="830" cy="506" r="6" fill="#fff" stroke="#cfd5dd"/>`);
+ [[760,170,1],[700,646,1],[38,372,1.1],[1172,205,.9],[548,646,.8],[960,660,.85]].forEach(([x,y,s])=>stat(y,plant(x,y,s)));
+ stat(584,`<rect x="1046" y="524" width="18" height="20" rx="5" fill="#2d3340"/><rect x="1034" y="538" width="128" height="12" rx="2" ${V('top')}/><rect x="1038" y="550" width="120" height="30" ${V('front')}/><rect x="1102" y="500" width="40" height="32" rx="3" fill="#1e232b"/><rect x="1105" y="503" width="34" height="22" fill="#0b4f8a"/><rect x="1046" y="544" width="44" height="12" rx="2" fill="#fff"/><text x="1068" y="553" text-anchor="middle" class="plate" font-size="8" fill="#0b4f8a">OWNER</text>`);
+ $('#glows').innerHTML=lampPts.map(p=>`<circle cx="${p.x}" cy="${p.y+(p.big?50:24)}" r="${p.big?110:58}" fill="url(#lampg)"/>`).join('')+AG.map(a=>`<circle class="sg" data-a="${a.id}" cx="${a.seat.x+40}" cy="${a.seat.y-34}" r="46" fill="url(#scrg)" opacity="0"/>`).join('')}
+/* ---------- characters ---------- */
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const HAIR={short:'<path d="M-12-52c0-9 5-14 12-14s12 5 12 14c-4-5-8-6-12-6s-8 1-12 6z" fill="H"/>',
+ long:'<path d="M-13-50c0-11 6-16 13-16s13 5 13 16v16h-6v-14c-2-4-5-6-7-6s-5 2-7 6v14h-6z" fill="H"/>',
+ bun:'<path d="M-12-52c0-9 5-14 12-14s12 5 12 14c-4-5-8-6-12-6s-8 1-12 6z" fill="H"/><circle cy="-68" r="6" fill="H"/>',
+ curly:'<g fill="H"><circle cx="-9" cy="-57" r="6"/><circle cx="-3" cy="-62" r="6"/><circle cx="4" cy="-62" r="6"/><circle cx="10" cy="-57" r="6"/><circle cx="-11" cy="-51" r="4"/><circle cx="12" cy="-51" r="4"/></g>',
+ bald:'<path d="M-9-45c2 9 16 9 18 0v3c-2 8-16 8-18 0z" fill="H"/><path d="M-12-52a12 12 0 0 1 3-7" stroke="H" stroke-width="3" fill="none"/><path d="M12-52a12 12 0 0 0-3-7" stroke="H" stroke-width="3" fill="none"/>',
+ side:'<path d="M-12-50c0-11 6-16 13-16 7 0 11 4 11 11-7-4-15-2-24 5z" fill="H"/>'};
+const ACC={phone:'<rect x="11" y="-31" width="8" height="13" rx="2" fill="#20242b"/><rect x="12.5" y="-29" width="5" height="8" fill="#25d366"/>',
+ headset:'<path d="M-13-52a13 13 0 0 1 26 0" fill="none" stroke="#20242b" stroke-width="2.5"/><rect x="-15" y="-55" width="5" height="9" rx="2" fill="#20242b"/><path d="M-12-47c0 6 4 8 8 8" fill="none" stroke="#20242b" stroke-width="2"/><circle cx="-4" cy="-39" r="2" fill="#20242b"/>',
+ hardhat:'<path d="M-14-55a14 12 0 0 1 28 0z" fill="#f2b705"/><rect x="-17" y="-57" width="34" height="4" rx="2" fill="#e0a800"/><rect x="-2" y="-67" width="4" height="10" fill="#e0a800"/>',
+ glasses:'<g fill="none" stroke="#20242b" stroke-width="1.6"><circle cx="-4.5" cy="-50" r="4"/><circle cx="4.5" cy="-50" r="4"/><path d="M-.5-50h1"/></g>',
+ badge:'<path d="M-4-40l4 10 4-10" fill="none" stroke="#c1121f" stroke-width="1.5"/><rect x="-4" y="-31" width="8" height="10" rx="1" fill="#fff" stroke="#cfd5dd"/>',
+ bowtie:'<g fill="none" stroke="#20242b" stroke-width="1.6"><circle cx="-4.5" cy="-50" r="4"/><circle cx="4.5" cy="-50" r="4"/><path d="M-.5-50h1"/></g><path d="M-6-41l6 3 6-3v6l-6-3-6 3z" fill="#c1121f"/>',
+ clipboard:'<rect x="-23" y="-32" width="11" height="14" rx="1.5" fill="#8a6a45"/><rect x="-21.5" y="-29" width="8" height="9" fill="#fff"/><rect x="-20" y="-34" width="5" height="3" fill="#3a414e"/>'};
+function charSVG(o,sc){const hair=(HAIR[o.hs]||HAIR.short).replace(/="H"/g,`="${o.hair}"`);
+ return `<g transform="scale(${sc})"><ellipse rx="16" ry="5" fill="#000" opacity=".2"/><rect x="-18" y="-80" width="36" height="84" fill="transparent"/>
+ <g class="body"><rect class="l1" x="-8" y="-17" width="7" height="17" rx="3" fill="#2d3340"/><rect class="l2" x="1" y="-17" width="7" height="17" rx="3" fill="#2d3340"/><rect x="-10" y="-3" width="9" height="4" rx="2" fill="#15181d" class="s1"/><rect x="1" y="-3" width="9" height="4" rx="2" fill="#15181d" class="s2"/>
+ <g class="a1" transform="translate(-13 -36)"><rect x="-3" y="0" width="6" height="18" rx="3" fill="${o.c}"/><circle cy="19" r="3" fill="${o.skin}"/></g><g class="a2" transform="translate(13 -36)"><rect x="-3" y="0" width="6" height="18" rx="3" fill="${o.c}"/><circle cy="19" r="3" fill="${o.skin}"/></g>
+ <path d="M-14-15c0-18 5-26 14-26s14 8 14 26z" fill="${o.c}"/><path d="M-5-40l5 6 5-6" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="2"/><rect x="-3" y="-42" width="6" height="4" fill="${o.skin}"/>
+ <circle cy="-51" r="12" fill="${o.skin}"/><g class="eyes"><ellipse cx="-4.5" cy="-50" rx="1.6" ry="1.9" fill="#10131a"/><ellipse cx="4.5" cy="-50" rx="1.6" ry="1.9" fill="#10131a"/></g><path d="M-3.5-44.5q3.5 2.5 7 0" fill="none" stroke="#7a3b2a" stroke-width="1.4" stroke-linecap="round"/><circle cx="-8" cy="-46" r="2" fill="#e88" opacity=".3"/><circle cx="8" cy="-46" r="2" fill="#e88" opacity=".3"/>
+ ${hair}${ACC[o.acc]||''}<g class="envl" style="display:none"><rect x="8" y="-31" width="18" height="13" rx="1.5" fill="#fff" stroke="#c1121f" stroke-width="1.5"/><path d="M8-31l9 7 9-7" fill="none" stroke="#c1121f" stroke-width="1.5"/></g></g></g>`}
+const rnd=(a,b)=>a+Math.random()*(b-a),pick1=a=>a[Math.floor(Math.random()*a.length)];
+function mkChar(o){const g=el('g',{class:o.you?'you':'ag'},$('#world'));g.dataset.id=o.id||'you';g.innerHTML=`<ellipse class="ring" rx="${26*SC}" ry="${8*SC}" fill="none" stroke="${o.c}" stroke-width="3" style="display:none"/>`+charSVG(o,SC);
+ const h=el('g',{class:'hud'},$('#hud')),by=-92*SC;
+ h.innerHTML=`<circle class="dot" cy="${-84*SC}" r="5" fill="#2fbf6a" stroke="#fff" stroke-width="2" style="display:none"/><g class="tag"><rect class="tr" y="10" height="18" rx="9" fill="${o.you?'#10131a':'#fff'}" stroke="${o.c}" stroke-width="1.5"/><text class="tagt" y="23" text-anchor="middle" fill="${o.you?'#fff':'#10131a'}"></text></g>
+ <g class="bub" style="display:none"><rect class="br" y="${by-30}" height="28" rx="9" fill="#fff" stroke="#b8c2cc"/><path d="M-6 ${by-3}l6 8 6-8" fill="#fff" stroke="#b8c2cc"/><rect x="-5" y="${by-4}" width="10" height="3" fill="#fff"/><text class="bubt" y="${by-11}" text-anchor="middle" fill="#10131a"></text></g>`;
+ h.querySelector('.tagt').textContent=o.label;const w=o.label.length*7+18,r=h.querySelector('.tr');r.setAttribute('x',-w/2);r.setAttribute('width',w);
+ const q=s=>g.querySelector(s);
+ return Object.assign(o,{g,h,l1:q('.l1'),l2:q('.l2'),s1:q('.s1'),s2:q('.s2'),a1:q('.a1'),a2:q('.a2'),eyes:q('.eyes'),body:q('.body'),bub:h.querySelector('.bub'),dot:h.querySelector('.dot'),env:q('.envl'),ring:q('.ring'),path:[],phase:0,mode:'idle',until:0,bubUntil:0,blink:performance.now()+rnd(1e3,5e3)})}
+function say(c,txt,ms){txt=String(txt||'').replace(/\s+/g,' ').trim();if(txt.length>52)txt=txt.slice(0,51)+'…';c.bub.querySelector('.bubt').textContent=txt;const w=Math.max(44,txt.length*6.6+24),r=c.bub.querySelector('.br');r.setAttribute('x',-w/2);r.setAttribute('width',w);c.bub.style.display='';c.bubUntil=performance.now()+(ms||4000)}
+function route(p,q,fromSeat,toSeat){const sx=fromSeat?p.x+SIDE:p.x,tx=toSeat?q.x+SIDE:q.x,pts=[];if(fromSeat)pts.push({x:sx,y:p.y});pts.push({x:sx,y:AISLE},{x:tx,y:AISLE});if(toSeat)pts.push({x:tx,y:q.y});pts.push({x:q.x,y:q.y});return pts}
+const C=[];let you=null;
+function goTo(c,q,o){o=o||{};c.path=route(c,q,c.atSeat,!!o.toSeat);c.atSeat=false;c.mode='walk';c.dest=o}
+function decide(c,now){if(c.talking||c.meeting)return;const s=ST[c.a.id]||{state:'quiet',inbox:[],sent:[]};
+ if(c.atSeat){const busy=s.state==='working'||s.inbox.length;
+  if(busy||Math.random()<.35){c.until=now+rnd(9e3,2e4);if(busy&&Math.random()<.6)say(c,s.inbox.length?`${s.inbox.length} handoff${s.inbox.length>1?'s':''} to work through`:s.lastEv?s.lastEv.txt:'Working',5e3);return}}
+ else if(Math.random()<.55){goTo(c,c.a.seat,{toSeat:true});return}
+ const open=s.sent.filter(h=>who(h.To)&&who(h.To)!==c.a);
+ if(open.length&&Math.random()<.6){const h=pick1(open),to=who(h.To);c.env.style.display='';say(c,'Taking a handoff to '+to.sh,3e3);
+  goTo(c,{x:to.seat.x+SIDE,y:to.seat.y+4},{label:'Here you go: '+(h.Type||h.Reference||'new handoff'),onArrive:()=>{c.env.style.display='none';const r=C.find(x=>x.a===to);r&&!r.talking&&say(r,'Thanks, on it',3e3)}});return}
+ if(Math.random()<.25){const o=pick1(AG.filter(x=>x!==c.a));goTo(c,{x:o.seat.x+SIDE,y:o.seat.y+4},{label:'Checking in with '+o.sh});return}
+ const p=pick1(POI);goTo(c,{x:p.x+rnd(-12,12),y:p.y+rnd(-6,6)},{label:p.t})}
+const tr=(e,v)=>e.setAttribute('transform',v);
+function step(c,dt,now){
+ if(c.mode==='walk'&&c.path.length){let d=(RM?1e6:90)*dt;
+  while(d>0&&c.path.length){const p=c.path[0],dx=p.x-c.x,dy=p.y-c.y,L=Math.hypot(dx,dy);if(L<=d){c.x=p.x;c.y=p.y;c.path.shift();d-=L}else{c.x+=dx/L*d;c.y+=dy/L*d;d=0}}
+  if(!RM){c.phase+=dt*10;const s=Math.sin(c.phase),k=s*4;tr(c.l1,`translate(0 ${-Math.max(0,k)})`);tr(c.s1,`translate(0 ${-Math.max(0,k)})`);tr(c.l2,`translate(0 ${-Math.max(0,-k)})`);tr(c.s2,`translate(0 ${-Math.max(0,-k)})`);
+   tr(c.a1,`translate(-13 -36) rotate(${(s*22).toFixed(1)})`);tr(c.a2,`translate(13 -36) rotate(${(-s*22).toFixed(1)})`);tr(c.body,`translate(0 ${(-Math.abs(s)*1.5).toFixed(2)})`)}
+  if(!c.path.length){[c.l1,c.l2,c.s1,c.s2,c.body].forEach(e=>e.removeAttribute('transform'));tr(c.a1,'translate(-13 -36)');tr(c.a2,'translate(13 -36)');const Dd=c.dest||{};
+   if(Dd.toSeat){c.atSeat=true;c.mode='sit';c.until=now+rnd(1e4,22e3)}else{c.mode='linger';c.until=now+rnd(4e3,8e3);if(Dd.label&&!c.talking)say(c,Dd.label,4500)}
+   Dd.onArrive&&Dd.onArrive();c.dest=null}}
+ else if(c.a&&now>c.until)decide(c,now);
+ if(c.atSeat&&!RM&&c.a&&ST[c.a.id]&&(ST[c.a.id].state==='working'||ST[c.a.id].inbox.length)&&!c.talking){const t=Math.sin(now/120);tr(c.a1,`translate(-13 -36) rotate(${t>0?-28:-22})`);tr(c.a2,`translate(13 -36) rotate(${t>0?22:28})`)}
+ if(!RM&&now>c.blink){tr(c.eyes,'translate(0 -50) scale(1 .15) translate(0 50)');if(now>c.blink+130){c.eyes.removeAttribute('transform');c.blink=now+rnd(2500,6000)}}
+ if(c.bub.style.display!=='none'&&now>c.bubUntil&&!c.pin)c.bub.style.display='none';
+ const T=`translate(${c.x.toFixed(1)} ${c.y.toFixed(1)})`;c.g.setAttribute('transform',T);c.h.setAttribute('transform',T);c.g.dataset.y=c.atSeat?c.y-.5:c.y;
+ const near=you&&c!==you&&Math.hypot(c.x-you.x,c.y-you.y)<90;c.h.classList.toggle('show',!c.atSeat&&(c.hover||c===you||near||(c.a&&sel===c.a.id)))}
+let lastT=0,order='';const keys=new Set();
+const clampX=x=>Math.max(20,Math.min(1180,x)),clampY=y=>Math.max(124,Math.min(668,y));
+function frame(now){const dt=Math.min(.05,(now-(lastT||now))/1e3);lastT=now;
+ if(keys.size){let vx=0,vy=0;if(keys.has('ArrowLeft'))vx--;if(keys.has('ArrowRight'))vx++;if(keys.has('ArrowUp'))vy--;if(keys.has('ArrowDown'))vy++;
+  if(vx||vy){const L=Math.hypot(vx,vy);you.path=[{x:clampX(you.x+vx/L*10),y:clampY(you.y+vy/L*10)}];you.mode='walk';you.dest=null}}
+ C.forEach(c=>step(c,dt,now));
+ C.forEach(c=>{if(!c.a||c.talking||c.meeting)return;const d=Math.hypot(c.x-you.x,c.y-you.y);if(d<62&&!c.greeted){c.greeted=true;const s=ST[c.a.id];say(c,'Hi! '+(s?(s.inbox.length?s.inbox.length+' waiting in my inbox':'Click me if you want to talk'):'Just getting set up'),4500)}else if(d>120)c.greeted=false});
+ const W=$('#world'),items=[...W.children].sort((a,b)=>(+a.dataset.y)-(+b.dataset.y)),key=items.map(i=>i.dataset.id||i.dataset.y).join();
+ if(key!==order){order=key;items.forEach(i=>W.appendChild(i))}
+ requestAnimationFrame(frame)}
+function lighting(){const d=new Date(),h=d.getHours()+d.getMinutes()/60;$('#hH').setAttribute('transform',`rotate(${(h%12)*30})`);$('#mH').setAttribute('transform',`rotate(${d.getMinutes()*6})`);
+ const n=h<5.5||h>=20.5?1:h<7.5?(7.5-h)/2:h>18.5?(h-18.5)/2:0,dusk=(h>=16.5&&h<20.5)||(h>=5.5&&h<8);
+ const [a,b]=n>.6?['#0b1736','#22325e']:dusk?['#f08a5d','#fbd29a']:['#6fb6ee','#d6efff'];$('#sk1').setAttribute('stop-color',a);$('#sk2').setAttribute('stop-color',b);
+ $('#stars').setAttribute('opacity',n);$('#cityl').setAttribute('opacity',n);$('#city').setAttribute('fill',n>.6?'#1a2747':'#5c7ea3');
+ const f=Math.max(0,Math.min(1,(h-6)/14)),sun=$('#sun');sun.setAttribute('cx',n>.6?600:140+f*540);sun.setAttribute('cy',n>.6?30:70-Math.sin(f*Math.PI)*48);sun.setAttribute('fill',n>.6?'#f2f4ff':dusk?'#ffd27a':'#fff3c4');
+ $('#night').setAttribute('opacity',(n*.34).toFixed(2));$('#glows').setAttribute('opacity',(.15+n*.85).toFixed(2))}
+function setupScene(){drawBg();
+ AG.forEach((a,i)=>{const sp=i%2?a.seat:POI[i%POI.length],c=mkChar({a,id:a.id,c:a.c,hair:a.hair,hs:a.hs,skin:a.skin,acc:a.acc,label:a.sh,x:sp.x,y:sp.y});if(i%2){c.atSeat=true;c.mode='sit'}c.until=performance.now()+rnd(500,5e3);C.push(c)});
+ you=mkChar({you:true,c:'#22303f',hair:'#3b2a20',hs:'side',skin:'#e6bd98',acc:'',label:'You',x:1050,y:625});C.push(you);
+ const sv=$('#scene'),toLocal=e=>{const p=sv.createSVGPoint();p.x=e.clientX;p.y=e.clientY;return p.matrixTransform(sv.getScreenCTM().inverse())};
+ sv.addEventListener('click',e=>{const g=e.target.closest('.ag');if(g){openChat(g.dataset.id);return}const p=toLocal(e);you.path=[{x:clampX(p.x),y:clampY(p.y)}];you.mode='walk';you.dest=null});
+ sv.addEventListener('pointerover',e=>{const g=e.target.closest('.ag');C.forEach(c=>c.hover=!!g&&c.g===g)});sv.addEventListener('pointerleave',()=>C.forEach(c=>c.hover=false));
+ sv.addEventListener('keydown',e=>{if(e.key.startsWith('Arrow')){keys.add(e.key);e.preventDefault()}});
+ addEventListener('keyup',e=>keys.delete(e.key));sv.addEventListener('blur',()=>keys.clear());
+ lighting();setInterval(lighting,3e4);requestAnimationFrame(frame)}
+function paintScene(){const top=AG.map(a=>[a,ST[a.id].today]).sort((x,y)=>y[1]-x[1])[0];AG.forEach(a=>{a.deskG.querySelector('.tro').style.display=top&&top[1]>0&&top[0]===a?'':'none';const s=ST[a.id],on=s.state==='working'||s.inbox.length>0;a.deskG.querySelector('.scr').setAttribute('fill',on?a.c:'#3c4350');a.deskG.querySelector('.ico').setAttribute('color',on?'#fff':'#8b93a1');
+  const b=a.deskG.querySelector('.bdg');b.style.display=s.inbox.length?'':'none';b.querySelector('.bdt').textContent=s.inbox.length;
+  const g=document.querySelector(`.sg[data-a="${a.id}"]`);g&&g.setAttribute('opacity',on?1:0);
+  const c=C.find(x=>x.a===a);if(c){c.dot.style.display=s.state==='working'||s.inbox.length?'':'none';c.dot.setAttribute('fill',s.state==='working'?'#2fbf6a':'#c1121f')}});
+ C.forEach(c=>{if(c.a){c.ring.style.display=sel===c.a.id?'':'none';c.pin=!!c.talking}})}
+/* ---------- panels ---------- */
+function msg(html,bad){$('#msg').innerHTML=html?`<div class="msg ${bad?'bad':''}">${html}</div>`:''}
+function li(e){return `<li><div class="tm">${esc(rel(e.t))}</div><div><div class="who" style="--c:${e.a?e.a.c:'#8b93a1'}"><i></i>${esc(e.a?e.a.name:e.actor)}</div><div>${e.bad?'<span class="chip bad">Failed</span> ':''}${esc(e.txt)}</div>${e.sub?`<div class="d">${esc(e.sub)}</div>`:''}</div></li>`}
+function hoRow(h,dir){return `<li><div class="tm">${esc(rel(pt(h.Time)))}</div><div><div class="who">${dir==='in'?'From '+esc(h.From||'?'):'To '+esc(h.To||'?')}${h.Type?' · '+esc(h.Type):''}</div>${h.Reference||h.Payload?`<div class="d">${esc([h.Reference,h.Payload].filter(Boolean).join(' · '))}</div>`:''}</div></li>`}
+function render(){restat();
+ const pend=D.HO.filter(openH),fails=D.HO.filter(h=>FAIL.includes(norm(h.Status))&&pt(h['Processed At']||h.Time)>=todayD());
+ const flags=D.RF.filter(r=>!['yes','y','true','resolved','done'].includes(norm(r.Resolved))).length,acts=D.AU.filter(r=>pt(r.Time)>=todayD()).length,busy=AG.filter(a=>ST[a.id].state==='working').length;
+ $('#figs').innerHTML=[['Busy at their desks',busy+' of 7'],['Handoffs waiting',pend.length,pend.length>0],['Open red flags',flags,flags>0],['Actions logged today',acts]].map(([l,v,a])=>`<div class="fig ${a?'alert':''}"><b>${esc(v)}</b><span>${l}</span></div>`).join('');
+ $('#wb1').textContent=loaded?`${acts} action${acts===1?'':'s'} logged · ${pend.length} handoff${pend.length===1?'':'s'} open`:'Loading…';$('#wb2').textContent=loaded?(flags?`${flags} red flag${flags>1?'s':''} open`:'No red flags'):'';
+ const ch=[...fails,...pend].slice(0,30);
+ $('#chute').innerHTML=ch.length?ch.map(h=>{const f=who(h.From),bad=FAIL.includes(norm(h.Status));return `<span class="env ${bad?'fail':''}" style="--c:${f?f.c:'#5b6270'}">${esc(h.From||'?')} → ${esc(h.To||'?')} <small>${esc(h.Type||h.Reference||'')} · ${esc(rel(pt(h.Time)))}${bad?' · failed':''}</small></span>`}).join(''):`<span>${loaded?'No handoffs in transit.':''}</span>`;
+ paintScene();renderDesk();renderFeed();if(chatId)renderHead()}
+function renderFeed(){const a=AG.find(x=>x.id===sel),ev=feed().filter(e=>!a||e.a===a).slice(0,40);
+ $('#feedT').textContent=a?a.name+"'s activity":'Live activity';$('#feedS').textContent=syncAt?'Updated '+hm(syncAt):'';
+ $('#feed').innerHTML=ev.map(li).join('')||`<li class="empty">${loaded?(a?'No activity from this agent yet.':'Nothing logged yet.'):'Waiting for the sheet…'}</li>`}
+function renderDesk(){const a=AG.find(x=>x.id===sel),Dk=$('#desk');
+ if(!a){const top=AG.map(x=>[x,ST[x.id].today]).sort((p,q)=>q[1]-p[1])[0];Dk.innerHTML=(SU?`<div class="su"><h3>Stand-up at ${esc(SU.at)}</h3><ol>${SU.lines.map((l,i)=>`<li class="${i===SU.cur?'now':''}"><span class="who" style="--c:${l.a.c}"><i></i>${esc(l.a.name)}:</span> ${esc(l.t)}</li>`).join('')}</ol></div>`:'')+`<h2>The team</h2>${top&&top[1]>0?`<p class="sub">Most work today: ${esc(top[0].name)}, with ${top[1]} action${top[1]>1?'s':''} logged. The trophy is on their desk.</p>`:''}<p class="role">Click an agent in the office, or pick one here, to talk to them and see their inbox, open tasks and activity.</p>
+  <div class="roster">${AG.map(x=>{const s=ST[x.id];return `<button data-pick="${x.id}"><span class="who" style="--c:${x.c}"><i></i>${esc(x.name)}</span><small>${esc(s.lab)}${s.inbox.length?` · <b style="color:var(--cr)">${s.inbox.length} waiting</b>`:''}</small></button>`}).join('')}</div>`;return}
+ const s=ST[a.id];
+ Dk.innerHTML=`<div class="feedh"><h2 style="color:${a.c}">${esc(a.name)}</h2><div class="btns"><button class="pri" data-chat="${a.id}">Talk</button><button data-pick="">Whole team</button></div></div><p class="role">${esc(a.role)} <b>${esc(s.lab)}</b>${s.last?', last seen '+esc(rel(s.last)):''}.</p>
+ <div class="kv"><div><b>${s.inbox.length}</b><span>In inbox</span></div><div><b>${s.today}</b><span>Actions today</span></div><div><b>${s.tasks.length}</b><span>Open tasks</span></div></div>
+ ${s.failed.length?`<p><span class="chip bad">${s.failed.length} failed handoff${s.failed.length>1?'s':''} today</span></p>`:''}
+ <h3 style="margin-top:8px">Inbox</h3><ul class="list">${s.inbox.map(h=>hoRow(h,'in')).join('')||'<li class="empty">Empty.</li>'}</ul>
+ <h3 style="margin-top:16px">Sent, waiting on others</h3><ul class="list">${s.sent.map(h=>hoRow(h,'out')).join('')||'<li class="empty">Nothing waiting.</li>'}</ul>
+ ${s.tasks.length?`<h3 style="margin-top:16px">Open tasks</h3><ul class="list">${s.tasks.map(t=>`<li><div class="tm">${esc(t.Deadline?'Due '+t.Deadline.slice(5):'')}</div><div><div class="who">${esc(t.Title)}</div><div class="d">${esc([t.Priority,t.Status,t['Related WO / Client']].filter(Boolean).join(' · '))}</div></div></li>`).join('')}</ul>`:''}`}
+function pickAgent(id){sel=id||null;try{sel?localStorage.setItem('f1desk',sel):localStorage.removeItem('f1desk')}catch(e){}render()}
+$('#desk').addEventListener('click',e=>{const t=e.target.closest('[data-chat]');if(t){openChat(t.dataset.chat);return}const b=e.target.closest('[data-pick]');if(b){b.dataset.pick?openChat(b.dataset.pick):pickAgent(null)}});
+/* ---------- chat ---------- */
+let H={},busyChat=false,ctrl=null,voiceOn=false,streamTxt='';
+try{H=JSON.parse(localStorage.getItem('f1chat')||'{}')||{}}catch(e){H={}}try{voiceOn=localStorage.getItem('f1voice')==='1'}catch(e){}
+for(const k in H)(H[k]||[]).forEach(m=>{if(m.s==='saving')m.s='failed'});
+const saveH=()=>{try{for(const k in H)H[k]=H[k].slice(-60);localStorage.setItem('f1chat',JSON.stringify(H))}catch(e){}};
+const mini=a=>`<svg viewBox="-30 -80 60 60" aria-hidden="true">${charSVG({c:a.c,hair:a.hair,hs:a.hs,skin:a.skin,acc:a.acc},1)}</svg>`;
+function renderHead(){const a=AG.find(x=>x.id===chatId);if(!a)return;const s=ST[a.id];$('#chat').style.setProperty('--c',a.c);
+ $('#chHead').innerHTML=`${mini(a)}<div><h2>${esc(a.name)}</h2><div class="sub">${esc(s.lab)}${s.inbox.length?` · ${s.inbox.length} in inbox`:''}</div></div><div class="x">${tts?`<button id="vBtn" aria-pressed="${voiceOn}" title="Read replies aloud">${voiceOn?'Voice on':'Voice off'}</button>`:''}<button id="xBtn" aria-label="Close chat">Close</button></div>`;
+ $('#xBtn').onclick=()=>closeChat();if($('#vBtn'))$('#vBtn').onclick=()=>{voiceOn=!voiceOn;try{localStorage.setItem('f1voice',voiceOn?'1':'0')}catch(e){}if(!voiceOn&&tts)try{tts.stop()}catch(e){}renderHead()}}
+function greet(a){const s=ST[a.id];return `Hi! ${a.name} here. ${a.role} ${s.inbox.length?`I have ${s.inbox.length} handoff${s.inbox.length>1?'s':''} waiting in my inbox.`:'My inbox is clear right now.'}${a.id==='wa'?" Heads up: WhatsApp isn't connected yet, so I have no messages to work from.":''} What do you need?`}
+function openChat(id){const a=AG.find(x=>x.id===id);if(!a)return;if(chatId&&chatId!==id)closeChat(true);chatId=id;pickAgent(id);
+ if(!H[id]||!H[id].length){H[id]=[{r:'ag',t:greet(a)}];saveH()}
+ const c=C.find(x=>x.a===a);c.talking=true;c.pin=true;if(!c.atSeat){c.path=[];c.mode='talk'}say(c,'Hi! What can I do for you?',6e4);
+ const tx=c.atSeat?c.x+SIDE-8:clampX(c.x+(c.x>600?-46:46)),ty=c.atSeat?c.y+14:c.y+4;you.path=[{x:tx,y:ty}];you.mode='walk';you.dest=null;
+ renderHead();renderLog();renderQuick();$('#chat').classList.add('on');$('#chat').setAttribute('aria-hidden','false');
+ $('#cnote').textContent=sample?'Replies come from Claude speaking as this agent, using the HQ sheet.':'Chat works when this page is open on claude.ai while you are signed in.';$('#inp').disabled=!sample;$('#sendB').disabled=!sample||busyChat;
+ setTimeout(()=>{if(sample)$('#inp').focus({preventScroll:true})},260)}
+function closeChat(keep){if(!chatId)return;const c=C.find(x=>x.a&&x.a.id===chatId);if(c){c.talking=false;c.pin=false;c.until=performance.now()+rnd(2e3,6e3);c.bub.style.display='none'}
+ if(ctrl)ctrl.abort();if(tts)try{tts.stop()}catch(e){}chatId=null;if(keep!==true){$('#chat').classList.remove('on');$('#chat').setAttribute('aria-hidden','true')}}
+function fields(x){return x.kind==='task'?[['Title',x.title],['For',x.assigned_to],['Priority',x.priority],['Deadline',x.deadline],['Related',x.related],['Details',x.description]]:[['From',x.from],['To',x.to],['Type',x.type],['Reference',x.reference],['Details',x.payload]]}
+function renderLog(){const L=$('#log');if(!chatId)return;
+ L.innerHTML=(H[chatId]||[]).map((m,i)=>m.r==='act'?`<div class="act"><h3>${m.x.kind==='task'?'Add this task to the Tasks tab?':'Send this handoff?'}</h3><dl>${fields(m.x).filter(f=>f[1]).map(([k,v])=>`<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+  ${m.s==='pending'||m.s==='failed'?`<div class="b"><button class="pri" data-ok="${i}" ${mcp?'':'disabled'}>${m.x.kind==='task'?'Add task':'Send handoff'}</button><button data-no="${i}">Not now</button></div>${m.s==='failed'?`<p class="st" style="color:var(--cr)">${esc(m.e||'Saving failed')}. Try again.</p>`:''}${mcp?'':'<p class="st">Needs the Google Sheets connection.</p>'}`:`<p class="st">${m.s==='saving'?'Saving…':m.s==='done'?'Saved to the sheet.':'Not added.'}</p>`}</div>`
+  :`<div class="m ${m.r}">${esc(m.t)}</div>`).join('')+(busyChat&&!streamTxt?'<div class="m ag dots" aria-label="Typing"><span></span><span></span><span></span></div>':busyChat?`<div class="m ag" id="live">${esc(streamTxt)}</div>`:'');
+ L.scrollTop=L.scrollHeight}
+function renderQuick(){const a=AG.find(x=>x.id===chatId);const q=[...a.q,"What's in your inbox?",'What did you do today?','Add a task for me'];$('#quick').innerHTML=sample?q.map(t=>`<button data-q="${esc(t)}">${esc(t)}</button>`).join(''):''}
+const trim=o=>{const r={};for(const k in o)if(o[k])r[k]=o[k];return r};
+function snapshot(a){const s=ST[a.id],F=feed(),wo=D.WO.map(trim),inv=D.IN.map(trim);
+ const mine={wo:wo.filter(w=>!/past finished|cancelled/i.test(w.Status||'')).slice(0,40),ca:wo.filter(w=>w['Scheduled Date']).slice(0,40),dr:wo.slice(0,40).map(w=>({'WO#':w['WO#'],Address:w['Property Address'],Status:w.Status,'Docs Status':w['Docs Status'],'Drive Folder':w['Drive Folder']})),bk:{invoices:inv.slice(0,40),workOrdersToInvoice:wo.filter(w=>/completed|invoiced/i.test(w.Status||'')).slice(0,25)},tm:D.TK.filter(openT).map(trim).slice(0,40),em:D.HO.slice(-25).map(trim),wa:D.HO.filter(h=>/whatsapp/i.test(h.From+h.To)).slice(-15).map(trim)}[a.id];
+ return {now:new Date().toString().slice(0,21),myDesk:{status:s.lab,inbox:s.inbox.map(trim),sentWaiting:s.sent.map(trim),openTasks:s.tasks.map(trim),actionsToday:s.today},
+  floor:{openHandoffs:D.HO.filter(openH).length,openTasks:D.TK.filter(openT).length,overdueTasks:D.TK.filter(t=>openT(t)&&pt(t.Deadline)&&pt(t.Deadline)<todayD()).length,openRedFlags:D.RF.filter(r=>!/^(yes|y|true|resolved|done)$/i.test(r.Resolved||'')).map(trim).slice(0,10),workOrdersByStatus:D.WO.reduce((m,w)=>(m[w.Status||'Needs Scheduling']=(m[w.Status||'Needs Scheduling']||0)+1,m),{})},
+  recentActivity:F.slice(0,12).map(e=>({time:hm(e.t)+' '+e.t.toDateString().slice(4,10),who:e.a?e.a.name:e.actor,what:e.txt,detail:e.sub})),myData:mine,sheetLoaded:loaded}}
+function preamble(a){return `You are ${a.name}, one of seven AI employees on "Floor 1", the back office of the owner's property maintenance business. Your job: ${a.role} Your coworkers: ${AG.filter(x=>x!==a).map(x=>x.name).join(', ')}. The owner, your boss, has walked over to your desk in the virtual office and is chatting with you.
+How to talk: stay in character, warm and brief, like a capable coworker. Plain text only, no markdown, no lists unless asked, no emoji. Usually 1 to 4 short sentences.
+Facts: use only the Floor 1 HQ data below and what the search_sheet tool returns. If something is not there, say you don't see it. Never invent work orders, clients, invoices, amounts, names, dates or messages. ${a.lim}${loaded?'':' The sheet has not loaded in this view, so you have no data right now; say so if asked about work.'}
+Actions: to get something done, call propose_task or propose_handoff. The owner then sees a card and presses a button; nothing is written until then. After proposing, say you've put it on a card for them to confirm. Never say a task or handoff was added unless an office note in the chat confirms it. Do not propose anything the owner did not ask for.
+Floor 1 HQ data right now (JSON):
+${JSON.stringify(snapshot(a))}`}
+function buildMsgs(a){const out=[];(H[a.id]||[]).forEach(m=>{let role,t;if(m.r==='me'){role='user';t=m.t}else if(m.r==='ag'){role='assistant';t=m.t}else if(m.r==='note'){role='user';t='(Office note: '+m.t+')'}else return;
+  const l=out[out.length-1];if(l&&l.role===role)l.content+='\n\n'+t;else out.push({role,content:t})});
+ if(!out.length||out[0].role!=='user')out.unshift({role:'user',content:'(The owner walks over to your desk.)'});
+ out[0].content=preamble(a)+'\n\n---\n\n'+out[0].content;return out}
+const TABS={'Work Orders':'WO',Tasks:'TK',Handoffs:'HO',Invoices:'IN',Clients:'CL','Audit Log':'AU','Red Flags':'RF'};
+function tools(a){const push=x=>{H[a.id].push({r:'act',x,s:'pending'});saveH();if(chatId===a.id)renderLog();return {status:'shown to the owner for confirmation'}};return [
+ {name:'search_sheet',description:'Search one tab of the Floor 1 HQ sheet for rows containing some text (case-insensitive). Use an empty text to list the most recent rows. Returns up to 15 rows.',inputSchema:{type:'object',properties:{tab:{type:'string',enum:Object.keys(TABS)},text:{type:'string'}},required:['tab']},
+  execute:({tab,text})=>{const rows=D[TABS[tab]]||[],q=String(text||'').toLowerCase();const r=(q?rows.filter(o=>Object.values(o).join(' ').toLowerCase().includes(q)):rows.slice(-15)).slice(0,15).map(trim);return {tab,matches:r.length,rows:r}}},
+ {name:'propose_task',description:'Propose a new row for the Tasks tab. The owner must confirm it with a button before it is saved.',inputSchema:{type:'object',properties:{title:{type:'string'},description:{type:'string'},assigned_to:{type:'string',description:'An agent name or "Owner". Defaults to you.'},priority:{type:'string',enum:['High','Medium','Low']},deadline:{type:'string',description:'YYYY-MM-DD, only if the owner gave one'},related:{type:'string',description:'Related WO# or client, if any'}},required:['title']},
+  execute:x=>{const t={kind:'task',title:String(x.title||'').slice(0,140),description:String(x.description||'').slice(0,600),assigned_to:String(x.assigned_to||a.name).slice(0,60),priority:['High','Medium','Low'].includes(x.priority)?x.priority:'Medium',deadline:/^\d{4}-\d\d-\d\d$/.test(x.deadline||'')?x.deadline:'',related:String(x.related||'').slice(0,80)};if(!t.title)throw new Error('A task needs a title');return push(t)}},
+ {name:'propose_handoff',description:'Propose a handoff row in the Handoffs tab, from you to a coworker, or from the owner into your own inbox. The owner must confirm it with a button before it is saved.',inputSchema:{type:'object',properties:{to:{type:'string',enum:AG.map(x=>x.name)},type:{type:'string',description:'Short kind, such as Request, Schedule job, Invoice, File docs'},reference:{type:'string',description:'WO#, invoice # or client, if any'},payload:{type:'string',description:'What needs doing, in a sentence or two'}},required:['to','payload']},
+  execute:x=>{const to=AG.find(g=>g.name===x.to);if(!to)throw new Error('Unknown coworker');return push({kind:'handoff',from:to===a?'Owner (Office)':a.name,to:to.name,type:String(x.type||'Request').slice(0,40),reference:String(x.reference||'').slice(0,80),payload:String(x.payload||'').slice(0,600)})}}]}
+async function send(text){text=String(text||'').trim();if(!text||busyChat||!sample||!chatId)return;const a=AG.find(x=>x.id===chatId),c=C.find(x=>x.a===a),id=chatId;
+ H[id].push({r:'me',t:text});saveH();busyChat=true;streamTxt='';$('#inp').value='';$('#inp').style.height='';$('#sendB').disabled=true;renderLog();say(c,'…',6e4);
+ ctrl=new AbortController();
+ try{const r=await sample(buildMsgs(a),{cache:false,signal:ctrl.signal,tools:tools(a),onText:({text:t})=>{if(chatId!==id)return;const nt=t==='Thinking...'?'':String(t||'');const had=!!streamTxt;streamTxt=nt;const lv=document.getElementById('live');if(had&&lv){lv.textContent=streamTxt;$('#log').scrollTop=1e9}else renderLog()}});
+  const out=String(r&&r.text||streamTxt||'').trim()||'Sorry, I lost my train of thought. Can you ask again?';H[id].push({r:'ag',t:out});saveH();
+  if(chatId===id){say(c,out.split(/(?<=[.!?])\s/)[0],8e3);if(voiceOn&&tts)tts.speak(out.slice(0,1900),{voice:a.voice}).catch(()=>{})}}
+ catch(e){const ab=(e&&e.name==='AbortError')||(e&&e.code==='aborted');if(!ab){const m=e&&e.code==='rate_limited'?'Lots of messages at once. Give it a minute and try again.':e&&e.code==='not_granted'?'Chat is turned off for this page in your settings.':'That message did not go through: '+(e&&e.message||'unknown error');H[id].push({r:'err',t:m});saveH()}
+  if(c)c.bub.style.display='none'}
+ finally{busyChat=false;streamTxt='';ctrl=null;if(chatId===id){$('#sendB').disabled=false;renderLog();$('#inp').focus({preventScroll:true})}}}
+$('#sendF').addEventListener('submit',e=>{e.preventDefault();send($('#inp').value)});
+$('#inp').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send($('#inp').value)}});
+$('#inp').addEventListener('input',e=>{e.target.style.height='auto';e.target.style.height=Math.min(120,e.target.scrollHeight)+'px'});
+$('#quick').addEventListener('click',e=>{const b=e.target.closest('[data-q]');if(b)send(b.dataset.q)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&chatId)closeChat()});
+const rid=p=>p+'-'+today().replace(/-/g,'')+'-'+Math.random().toString(36).slice(2,6).toUpperCase();
+async function confirmAct(i){const id=chatId,m=H[id][i],a=AG.find(x=>x.id===id);if(!m||!mcp||m.s==='saving'||m.s==='done')return;m.s='saving';renderLog();const x=m.x,actor=a.name+' (Office chat)';
+ try{let note;
+  if(x.kind==='task'){const tid=rid('T'),o={'Task ID':tid,Title:x.title,Description:x.description,'Date Created':today(),Deadline:x.deadline,Priority:x.priority,'Assigned To':x.assigned_to,Status:'Pending','Related WO / Client':x.related,Source:'Office chat','Last Updated':stamp(),'Updated By':actor};
+   await mcp.callTool(SRV,'append_values',{spreadsheetId:SHEET,range:"'Tasks'!A1",values:[TKC.map(c=>o[c]||'')]});
+   await mcp.callTool(SRV,'append_values',{spreadsheetId:SHEET,range:"'Audit Log'!A1",values:[[stamp(),actor,'Task',tid,'(new)','',x.title,'Added from Office chat after the owner confirmed']]});
+   note=`Task ${tid} "${x.title}" was added to the Tasks tab for ${x.assigned_to}.`}
+  else{const hid=rid('H');await mcp.callTool(SRV,'append_values',{spreadsheetId:SHEET,range:"'Handoffs'!A1",values:[[hid,stamp(),x.from,x.to,x.type,x.reference,x.payload,'Pending','','']]});
+   await mcp.callTool(SRV,'append_values',{spreadsheetId:SHEET,range:"'Audit Log'!A1",values:[[stamp(),actor,'Handoff',hid,'(new)','',x.from+' → '+x.to,'Sent from Office chat after the owner confirmed']]});
+   note=`Handoff ${hid} from ${x.from} to ${x.to} was added to the Handoffs tab.`}
+  m.s='done';H[id].push({r:'note',t:note});saveH();if(chatId===id)renderLog();load()}
+ catch(e){m.s='failed';m.e=e&&e.code==='approval_required'?'The page needs your OK to write to the sheet':(e&&e.message);saveH();if(chatId===id)renderLog()}}
+$('#log').addEventListener('click',e=>{const ok=e.target.closest('[data-ok]'),no=e.target.closest('[data-no]');
+ if(ok)confirmAct(+ok.dataset.ok);if(no){const m=H[chatId][+no.dataset.no];if(m){m.s='cancelled';H[chatId].push({r:'note',t:'The owner chose not to add that.'});saveH();renderLog()}}});
+/* ---------- stand-up, toasts, mic ---------- */
+const use=n=>{try{return Promise.resolve(claude.use(n)).catch(()=>null)}catch(e){return Promise.resolve(null)}};
+let SU=null,suT=[];const seen=new Set();
+function suLine(a){const s=ST[a.id];const p=[];if(s.inbox.length)p.push(`${s.inbox.length} handoff${s.inbox.length>1?'s':''} in my inbox`);if(s.sent.length)p.push(`waiting on ${s.sent.length} I sent`);if(s.tasks.length)p.push(`${s.tasks.length} open task${s.tasks.length>1?'s':''}`);
+ const d=s.today?`${s.today} thing${s.today>1?'s':''} done today`:'nothing logged yet today';return (p.length?p.join(', ')+'; ':'All clear; ')+d+(a.id==='wa'?'. Still waiting for a WhatsApp connection.':'.')}
+function standup(){if(SU&&SU.cur<7)return;suT.forEach(clearTimeout);suT=[];if(chatId)closeChat();restat();const now=performance.now();
+ SU={at:hm(new Date()),cur:-1,lines:AG.map(a=>({a,t:suLine(a)}))};sel=null;render();
+ const SPOT=[[800,474],[853,466],[907,466],[960,474],[812,566],[880,578],[948,566]];
+ AG.forEach((a,i)=>{const c=C.find(x=>x.a===a);c.talking=false;c.meeting=true;goTo(c,{x:SPOT[i][0],y:SPOT[i][1]},{});c.until=now+1e9});
+ you.path=[{x:880,y:645}];you.mode='walk';you.dest=null;
+ const voices=tts&&voiceOn;if(voices)tts.speak(SU.lines.map(l=>({text:l.a.name+'. '+l.t,voice:l.a.voice}))).catch(()=>{});
+ SU.lines.forEach((l,i)=>suT.push(setTimeout(()=>{SU.cur=i;const c=C.find(x=>x.a===l.a);say(c,l.t,4800);renderDesk()},RM?300*i:7000+i*5000)));
+ suT.push(setTimeout(()=>{SU.cur=7;renderDesk();C.forEach(c=>{if(c.meeting){c.meeting=false;c.until=performance.now()+rnd(500,4e3)}});toast(null,'Stand-up done','Everyone is heading back to work.')},RM?2500:7000+AG.length*5000+800))}
+$('#standup').onclick=standup;
+function toast(a,title,body){const t=document.createElement('div');t.className='toast';t.style.setProperty('--c',a?a.c:'var(--pr)');const b=document.createElement('b');b.textContent=title;t.appendChild(b);if(body){const s=document.createElement('span');s.textContent=body;t.appendChild(s)}
+ const T=$('#toasts');T.appendChild(t);while(T.children.length>3)T.firstChild.remove();setTimeout(()=>t.remove(),7000)}
+function announce(first){const ev=feed();const fresh=ev.filter(e=>{const k=e.t.getTime()+'|'+e.actor+'|'+e.txt;if(seen.has(k))return false;seen.add(k);return true});
+ if(first)return;fresh.slice(0,3).forEach(e=>{toast(e.a,(e.a?e.a.name:e.actor)+': '+e.txt,e.sub);const c=e.a&&C.find(x=>x.a===e.a);if(c&&!c.talking){say(c,e.txt,6e3);c.until=performance.now()+3e3}})}
+let dict=null,dictOn=false,dictBase='';
+use('dictation').then(d=>{dict=d;if(!d)return;$('#micB').hidden=false;$('#sendF').classList.add('mic');
+ d.onPartial(({text})=>{$('#inp').value=(dictBase+' '+text).trim()});d.onFinal(({text})=>{dictBase=(dictBase+' '+text).trim();$('#inp').value=dictBase});
+ d.onState(({state})=>{dictOn=state==='listening';$('#micB').setAttribute('aria-pressed',dictOn);$('#micB').textContent=dictOn?'Stop':'Mic';if(!dictOn&&dictBase){const t=dictBase;dictBase='';send(t)}})});
+$('#micB').onclick=()=>{if(!dict)return;if(dictOn){dict.stop().catch(()=>{});return}dictBase='';dict.start().catch(e=>{if(e&&e.code==='not_granted'){$('#micB').hidden=true;$('#sendF').classList.remove('mic')}})};
+/* ---------- data ---------- */
+function onErr(e){const c=e&&e.code;
+ if(c==='approval_required'){msg(`The office needs your OK to read the Floor 1 HQ sheet. <button class="btn pri" id="allow">Allow access</button>`);$('#allow').onclick=()=>{msg('');load()};return}
+ if(c==='needs_reauth'){msg('Your Google Sheets connection has expired. Reconnect Google Sheets in claude.ai Settings → Connectors, then refresh.',1);return}
+ if(c==='server_not_connected'||c==='selection_required'){msg("Google Sheets isn't connected for this page. Add Google Sheets in claude.ai Settings → Connectors, then refresh.",1);return}
+ if(c==='not_in_manifest'||c==='blocked_by_policy'){msg("Google Sheets access is turned off for this page, so the office can't load its data.",1);return}
+ msg(`Couldn't read the sheet: ${esc(e&&e.message||'unknown error')}. The last loaded data is still shown.`,1)}
+async function get(range){const r=await mcp.callTool(SRV,'get_values',{spreadsheetId:SHEET,range},{cache:false});return vals(r.payload)}
+async function load(){if(!mcp)return;$('#sync').textContent='Loading…';
+ try{const R=await Promise.all(["'Audit Log'!A1:H",'Handoffs!A1:J','Tasks!A1:N',"'Red Flags'!A1:G","'Work Orders'!A1:V",'Invoices!A1:M','Clients!A1:H'].map(get));
+  ['AU','HO','TK','RF','WO','IN','CL'].forEach((k,i)=>D[k]=objs(R[i]));const first=!loaded;loaded=true;announce(first);syncAt=new Date();msg('');$('#sync').textContent='Live from Floor 1 HQ · synced at '+hm(syncAt);render()}
+ catch(e){$('#sync').textContent='Not synced';onErr(e)}}
+$('#refresh').onclick=load;
+try{const s=localStorage.getItem('f1desk');if(AG.some(a=>a.id===s))sel=s}catch(e){}
+setupScene();render();
+use('sample').then(s=>{sample=s;if(chatId)openChat(chatId)});use('tts').then(t=>{tts=t;if(chatId)renderHead()});
+(async()=>{mcp=await use('mcp');
+ if(!mcp){$('#sync').textContent='Not connected';msg("This view can't reach Google Sheets. Open the office on claude.ai while signed in to load Floor 1 HQ.",1);return}
+ await load();setInterval(()=>{if(!document.hidden)load()},60000);setInterval(()=>{if(loaded&&!document.hidden)render()},30000)})();
+}
+</script>
+</body></html>

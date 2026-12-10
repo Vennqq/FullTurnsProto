@@ -1,0 +1,15 @@
+{
+  "name": "floor1-whatsapp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Floor 1 WhatsApp Manager bot (links a spare WhatsApp account to the Floor 1 HQ sheet)",
+  "type": "module",
+  "main": "index.js",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node index.js" },
+  "dependencies": {
+    "baileys": "7.2.0",
+    "pino": "^10.4.0",
+    "qrcode": "^1.5.4"
+  }
+}

@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Floor 1 Boards</title>
+<meta name="claude:search" content="Operations boards for a back office: a Work Order Board with columns for jobs that need scheduling, are scheduled, active or completed, plus a searchable archive of past finished work, and a Task Board with priorities, deadlines, overdue flags and a Mark as Done button. Both read and write a Google Sheet live. Similar to a kanban board or job tracker.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a dispatcher's board, calm and exact, built for daily use.
+   IDEA: the job-ticket rack in a contractor's office: tickets clipped under status rails.
+   PICTURE: the board itself, columns of tickets right under the title.
+   COLOUR and TYPE: white, ink #10131a, prussian #0b4f8a lead, carmine #c1121f for overdue; Literata titles, Inter body.
+   LAYOUT: header with view switch, figures row, toolbar, board; stacks to one column under 600px. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e8ebf1);--mute:light-dark(#5b6270,#9aa3b2);--line:light-dark(#dfe3ea,#262c36);--card:light-dark(#fff,#161a21);--rail:light-dark(#f3f5f8,#12161c);--pr:light-dark(#0b4f8a,#6fb0ec);--prs:light-dark(#e7f0f9,#14273a);--cr:light-dark(#c1121f,#ff6b74);--crs:light-dark(#fbe9ea,#3a1518);--ok:light-dark(#1d6b3a,#6fd39a);--oks:light-dark(#e6f4ea,#12291b);--am:light-dark(#8a5a00,#f0c062);--ams:light-dark(#fdf3dc,#33270e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Literata,Georgia,serif;font-weight:600;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(30px,4vw,44px)}h2{font-size:20px}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px);max-width:1440px;margin:0 auto}
+header.band{padding-bottom:12px;display:flex;flex-wrap:wrap;gap:16px;align-items:end;justify-content:space-between}
+.sub{color:var(--mute);font-size:14px;margin-top:6px}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:transparent}.seg button[aria-pressed=true]{background:var(--pr);color:var(--bg)}
+button,select,input,textarea{font:inherit;font-size:16px;color:var(--ink)}
+button{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:10px;background:var(--card);cursor:pointer;font-weight:500;white-space:nowrap}
+button.pri{background:var(--pr);border-color:var(--pr);color:var(--bg)}button.dan{color:var(--cr);border-color:var(--cr)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid var(--pr);outline-offset:2px}
+input,select,textarea{min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);width:100%}
+textarea{min-height:96px;resize:vertical}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.fig{border-top:3px solid var(--pr);padding:10px 2px 0}.fig b{display:block;font:600 clamp(26px,3vw,34px)/1.1 Literata,Georgia,serif}.fig span{color:var(--mute);font-size:14px}
+.fig.alert{border-color:var(--cr)}.fig.alert b{color:var(--cr)}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:16px}
+.tools .grow{flex:1 1 240px}.tools select,.tools input[type=date]{width:auto}
+.board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;align-items:start}
+.col{background:var(--rail);border-radius:14px;padding:12px;min-height:200px}
+.col h2{display:flex;justify-content:space-between;align-items:baseline;font-size:18px;padding:2px 4px 10px;border-bottom:2px solid var(--pr);margin-bottom:10px}
+.col h2 small{font:500 14px Inter,sans-serif;color:var(--mute)}
+.tk{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px;cursor:pointer;display:block;width:100%;text-align:left;white-space:normal;font-weight:400;min-height:0;box-shadow:0 1px 0 var(--line)}
+.tk:hover{border-color:var(--pr)}
+.tk .top{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--mute)}
+.tk .wo{font-weight:600;color:var(--pr)}.tk .ad{font-weight:600;margin:4px 0 2px}
+.tk .sc{font-size:14px;color:var(--mute);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{font-size:13px;padding:2px 8px;border-radius:99px;background:var(--prs);color:var(--pr);white-space:nowrap}
+.chip.bad{background:var(--crs);color:var(--cr)}.chip.good{background:var(--oks);color:var(--ok)}.chip.warn{background:var(--ams);color:var(--am)}
+.empty{color:var(--mute);font-size:14px;padding:8px 4px}
+table{width:100%;border-collapse:collapse;font-size:15px}th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:13px;color:var(--mute);font-weight:500}
+tr.click{cursor:pointer}tr.click:hover td{background:var(--rail)}
+.list{display:grid;gap:22px}
+.trow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:start;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card);margin-top:8px}
+.trow.over{border-left:4px solid var(--cr)}.trow .t{font-weight:600}.trow .d{font-size:14px;color:var(--mute)}
+.done-btn{padding:0 12px}
+.msg{padding:12px 16px;border-radius:10px;background:var(--prs);margin-bottom:16px;display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between}.msg.bad{background:var(--crs)}
+.modal{position:fixed;inset:0;background:rgba(10,12,16,.45);display:none;align-items:flex-start;justify-content:center;padding:4vh 12px;overflow:auto;z-index:9}
+.modal.on{display:flex}.sheet{background:var(--bg);border-radius:16px;max-width:760px;width:100%;padding:22px;border:1px solid var(--line)}
+.form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px;margin:16px 0}.form label{font-size:14px;color:var(--mute);display:grid;gap:4px}.form .w{grid-column:1/-1}
+.acts{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between}.acts div{display:flex;gap:10px;flex-wrap:wrap}
+.err{color:var(--cr);font-size:14px;min-height:20px}
+a{color:var(--pr)}
+.scroll{overflow-x:auto}
+@media(max-width:1000px){.board{grid-template-columns:repeat(4,minmax(260px,1fr));overflow-x:auto;scroll-snap-type:x mandatory}.col{scroll-snap-align:start}}
+@media(max-width:600px){.board{grid-template-columns:minmax(0,1fr);overflow:visible}.form{grid-template-columns:minmax(0,1fr)}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:no-preference){.tk{transition:border-color .15s,transform .15s}.tk:hover{transform:translateY(-1px)}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head><body>
+<header class="band">
+ <div><h1 id="ttl">Work Order Board</h1><div class="sub" id="sync">Connecting to Floor 1 HQ…</div></div>
+ <div class="tools" style="margin:0">
+  <div class="seg" role="group" aria-label="Board"><button id="vWO" aria-pressed="true">Work orders</button><button id="vTK" aria-pressed="false">Tasks</button></div>
+  <button id="refresh">Refresh</button>
+ </div>
+</header>
+<main class="band" style="padding-top:8px">
+ <div id="msg"></div>
+ <section id="WO">
+  <div class="figs" id="woFigs"></div>
+  <div class="tools">
+   <input class="grow" id="woQ" type="search" placeholder="Search WO#, invoice #, address, client or worker" aria-label="Search work orders">
+   <select id="woClient" aria-label="Client"><option value="">All clients</option></select>
+   <label class="sub" style="margin:0">From <input type="date" id="woFrom" aria-label="Received from"></label>
+   <label class="sub" style="margin:0">To <input type="date" id="woTo" aria-label="Received to"></label>
+   <button id="woPast" aria-pressed="false">Past finished work</button>
+   <button class="pri" id="woNew">New work order</button>
+  </div>
+  <div id="woBoard"></div>
+ </section>
+ <section id="TK" hidden>
+  <div class="figs" id="tkFigs"></div>
+  <div class="tools">
+   <input class="grow" id="tkQ" type="search" placeholder="Search tasks" aria-label="Search tasks">
+   <select id="tkWho" aria-label="Assigned to"><option value="">Everyone</option></select>
+   <button id="tkHist" aria-pressed="false">Completed history</button>
+   <button class="pri" id="tkNew">New task</button>
+  </div>
+  <div id="tkList" class="list"></div>
+ </section>
+ <p class="sub">Live from the Floor 1 HQ Google Sheet. Changes made here are saved to the sheet and logged in its Audit Log tab.</p>
+</main>
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle"><div class="sheet">
+ <h2 id="mTitle"></h2><form id="mForm" class="form"></form><div class="err" id="mErr"></div>
+ <div class="acts"><div id="mLeft"></div><div><button type="button" id="mCancel">Cancel</button><button type="button" class="pri" id="mSave">Save</button></div></div>
+</div></div>
+<script>
+{
+const SHEET='1LrDMPeFNaXe7nHtgZjwxiE0jsHE_gxLsG0GpMmuRpA8',SRV='Google Sheets',ACTOR='Owner (Boards)';
+const WOC=["WO#","Client","Property Address","Unit","Scope of Work","Date Received","Scheduled Date","Date Started","Date Finished","Assigned Workers","Status","Docs Status","Invoice #","Invoice Status","Amount","Drive Folder","WO Form","Calendar Event ID","Source Email ID","Notes","Last Updated","Updated By"];
+const TKC=["Task ID","Title","Description","Date Created","Deadline","Priority","Assigned To","Status","Related WO / Client","Source","Completion Notes","Date Completed","Last Updated","Updated By"];
+const ST=["Needs Scheduling","Scheduled","Active","Completed","Invoiced","Past Finished","Cancelled"],DOCS=["Missing","Partial","Complete"],INV=["Not Started","Proposed","Draft","Approved","Sent","Paid","Void"],PRI=["High","Medium","Low"],TST=["Pending","In Progress","Done","Cancelled"];
+const $=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0'),today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())},stamp=()=>{const d=new Date();return today()+' '+pad(d.getHours())+':'+pad(d.getMinutes())};
+const dd=s=>{const m=/^(\d{4})-(\d\d)-(\d\d)/.exec(s||'');return m?new Date(+m[1],m[2]-1,+m[3]):null},daysAgo=s=>{const d=dd(s);return d?Math.floor((dd(today())-d)/864e5):null};
+const link=u=>/^https:\/\//.test(u||'')?`<a href="${esc(u)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Open</a>`:'';
+let mcp=null,WO=[],TK=[],view='WO',past=false,hist=false,edit=null,loaded={wo:false,tk:false};
+const vals=p=>(p&&(p.values||(p.content&&p.content.values)))||[];
+const DC=/^(Date|Scheduled Date|Deadline|Last Updated)/;
+const fixD=(c,v)=>{if(!DC.test(c)||!/^\d{5}(\.\d+)?$/.test(v))return v;const n=+v,d=new Date(Date.UTC(1899,11,30)+Math.round(n*864e5)),s=d.getUTCFullYear()+'-'+pad(d.getUTCMonth()+1)+'-'+pad(d.getUTCDate());return c==='Last Updated'&&n%1?s+' '+pad(d.getUTCHours())+':'+pad(d.getUTCMinutes()):s};
+const toObjs=(rows,cols)=>rows.slice(1).map((r,i)=>{const o={_row:i+2};cols.forEach((c,j)=>o[c]=fixD(c,(r[j]??'').toString().trim()));return o}).filter(o=>o[cols[0]]);
+function msg(html,bad){$('#msg').innerHTML=html?`<div class="msg ${bad?'bad':''}">${html}</div>`:''}
+function onErr(e,where){const c=e&&e.code;
+ if(c==='approval_required'){msg(`Floor 1 Boards needs your OK to read the Floor 1 HQ sheet. <button class="pri" id="allow">Allow access</button>`);$('#allow').onclick=()=>{msg('');fetchAll(true)};return}
+ if(c==='needs_reauth'){msg('Your Google Sheets connection has expired. Reconnect Google Sheets in claude.ai Settings → Connectors, then refresh.',1);return}
+ if(c==='server_not_connected'||c==='selection_required'){msg('Google Sheets isn\'t connected for this page. Add or choose Google Sheets in claude.ai Settings → Connectors, then refresh.',1);return}
+ if(c==='not_in_manifest'||c==='blocked_by_policy'){msg('Google Sheets access is turned off for this page, so the boards can\'t load.',1);return}
+ msg(`Couldn't ${esc(where)}: ${esc(e&&e.message||'unknown error')}. Your last loaded data is still shown.`,1)}
+async function get(range){const r=await mcp.callTool(SRV,'get_values',{spreadsheetId:SHEET,range},{cache:false});return vals(r.payload)}
+async function fetchAll(){if(!mcp)return;$('#sync').textContent='Loading…';
+ try{const[a,b]=await Promise.all([get("'Work Orders'!A1:V"),get('Tasks!A1:N')]);WO=toObjs(a,WOC);TK=toObjs(b,TKC);loaded={wo:true,tk:true};msg('');$('#sync').textContent='Synced at '+stamp().slice(11)+' · '+WO.length+' work orders · '+TK.length+' tasks';render()}
+ catch(e){$('#sync').textContent='Not synced';onErr(e,'load the sheet')}}
+async function audit(type,id,field,oldv,newv,note){try{await mcp.callTool(SRV,'append_values',{spreadsheetId:SHEET,range:"'Audit Log'!A1",values:[[stamp(),ACTOR,type,id,field,oldv,newv,note]]})}catch(e){}}
+async function saveRow(tab,cols,obj,isNew){const key=cols[0],range=t=>`'${tab}'!A${t}:${String.fromCharCode(64+cols.length)}${t}`;
+ obj['Last Updated']=stamp();obj['Updated By']=ACTOR;const row=cols.map(c=>obj[c]??'');
+ if(isNew){const all=await get(`'${tab}'!A1:A`);if(all.some(r=>(r[0]||'').trim().toLowerCase()===obj[key].trim().toLowerCase()))throw{message:`${key} ${obj[key]} already exists`};
+  await mcp.callTool(SRV,'append_values',{spreadsheetId:SHEET,range:`'${tab}'!A1`,values:[row]});return}
+ let r=obj._row;const chk=await get(`'${tab}'!A${r}`);if(((chk[0]||[])[0]||'')!==obj[key]){const all=await get(`'${tab}'!A1:A`);const i=all.findIndex(x=>(x[0]||'')===obj[key]);if(i<1)throw{message:'This record was moved or deleted in the sheet. Refresh and try again.'};r=i+1}
+ await mcp.callTool(SRV,'update_values',{spreadsheetId:SHEET,range:range(r),values:[row]})}
+/* ---------- Work orders ---------- */
+const isPast=w=>w.Status==='Past Finished'||w.Status==='Cancelled'||((w.Status==='Completed'||w.Status==='Invoiced')&&daysAgo(w['Date Finished'])>30);
+function woMatch(w){const q=$('#woQ').value.trim().toLowerCase(),c=$('#woClient').value,f=$('#woFrom').value,t=$('#woTo').value;
+ if(q&&![w['WO#'],w['Invoice #'],w['Property Address'],w.Unit,w.Client,w['Assigned Workers']].join(' ').toLowerCase().includes(q))return false;
+ if(c&&w.Client!==c)return false;const d=w['Date Received'];if(f&&(!d||d<f))return false;if(t&&(!d||d>t))return false;return true}
+function chipsWO(w){const c=[];const ds=w['Docs Status']||'Missing';if(['Completed','Invoiced','Active'].includes(w.Status))c.push(`<span class="chip ${ds==='Complete'?'good':ds==='Partial'?'warn':'bad'}">Docs: ${esc(ds)}</span>`);
+ if(w['Invoice #']||w['Invoice Status'])c.push(`<span class="chip ${w['Invoice Status']==='Paid'?'good':''}">${esc(w['Invoice #']||'Invoice')} · ${esc(w['Invoice Status']||'Not Started')}</span>`);
+ if(w['Scheduled Date'])c.push(`<span class="chip">${esc(w['Scheduled Date'])}</span>`);if(w['Assigned Workers'])c.push(`<span class="chip">${esc(w['Assigned Workers'])}</span>`);return c.join('')}
+function card(w){return `<button class="tk" data-wo="${esc(w['WO#'])}"><div class="top"><span class="wo">${esc(w['WO#'])}</span><span>${esc(w.Client)}</span></div><div class="ad">${esc(w['Property Address'])}${w.Unit?', '+esc(w.Unit):''}</div><div class="sc">${esc(w['Scope of Work'])}</div><div class="chips">${chipsWO(w)}</div></button>`}
+function renderWO(){const cs=[...new Set(WO.map(w=>w.Client).filter(Boolean))].sort(),sel=$('#woClient'),cur=sel.value;sel.innerHTML='<option value="">All clients</option>'+cs.map(c=>`<option ${c===cur?'selected':''}>${esc(c)}</option>`).join('');
+ const live=WO.filter(w=>!isPast(w)),n=s=>live.filter(w=>s.includes(w.Status)).length,noDocs=live.filter(w=>w.Status==='Completed'&&w['Docs Status']!=='Complete').length;
+ $('#woFigs').innerHTML=[['Needs scheduling',n(['Needs Scheduling','']),n(['Needs Scheduling',''])>0],['Scheduled',n(['Scheduled'])],['Active',n(['Active'])],['Completed, last 30 days',n(['Completed','Invoiced'])],['Completed without full docs',noDocs,noDocs>0]].map(([l,v,a])=>`<div class="fig ${a?'alert':''}"><b>${v}</b><span>${l}</span></div>`).join('');
+ const b=$('#woBoard');
+ if(past){const rows=WO.filter(isPast).filter(woMatch).sort((a,b)=>(b['Date Finished']||'').localeCompare(a['Date Finished']||''));
+  b.innerHTML=`<h2 style="margin-bottom:8px">Past finished work <small class="sub">(${rows.length})</small></h2>`+(rows.length?`<div class="scroll"><table class="stack"><thead><tr><th>WO#</th><th>Address</th><th>Client</th><th>Finished</th><th>Workers</th><th>Invoice</th><th>Status</th><th>Drive</th></tr></thead><tbody>${rows.map(w=>`<tr class="click" data-wo="${esc(w['WO#'])}"><td>${esc(w['WO#'])}</td><td>${esc(w['Property Address'])}${w.Unit?', '+esc(w.Unit):''}</td><td>${esc(w.Client)}</td><td>${esc(w['Date Finished'])}</td><td>${esc(w['Assigned Workers'])}</td><td>${esc(w['Invoice #'])} ${esc(w['Invoice Status'])}</td><td>${esc(w.Status)}</td><td>${link(w['Drive Folder'])}</td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">No past finished work matches.</p>');return}
+ const cols=[['Needs scheduling',['Needs Scheduling','']],['Scheduled',['Scheduled']],['Active',['Active']],['Completed',['Completed','Invoiced']]];
+ b.innerHTML='<div class="board">'+cols.map(([t,s])=>{const ws=live.filter(w=>s.includes(w.Status)&&woMatch(w)).sort((a,b)=>(a['Scheduled Date']||a['Date Received']||'9').localeCompare(b['Scheduled Date']||b['Date Received']||'9'));
+  return `<div class="col"><h2>${t}<small>${ws.length}</small></h2>${ws.map(card).join('')||`<div class="empty">${loaded.wo?'Nothing here.':'Waiting for the sheet…'}</div>`}</div>`}).join('')+'</div>'}
+function field(c,v,opts,wide,type){const id='f_'+c.replace(/\W/g,'');if(opts)return `<label>${esc(c)}<select id="${id}" data-c="${esc(c)}">${['',...opts].map(o=>`<option ${o===v?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`;
+ if(wide)return `<label class="w">${esc(c)}<textarea id="${id}" data-c="${esc(c)}">${esc(v)}</textarea></label>`;return `<label class="${type==='w'?'w':''}">${esc(c)}<input id="${id}" data-c="${esc(c)}" type="${type&&type!=='w'?type:'text'}" value="${esc(v)}"></label>`}
+function openWO(w){const isNew=!w;w=w||{'Date Received':today(),Status:'Needs Scheduling','Docs Status':'Missing','Invoice Status':'Not Started'};edit={kind:'wo',obj:{...w},isNew};
+ $('#mTitle').textContent=isNew?'New work order':`${w['WO#']} · ${w['Property Address']}`;
+ const D=['Date Received','Scheduled Date','Date Started','Date Finished'];
+ $('#mForm').innerHTML=WOC.slice(0,20).map(c=>c==='Status'?field(c,w[c],ST):c==='Docs Status'?field(c,w[c],DOCS):c==='Invoice Status'?field(c,w[c],INV):c==='Scope of Work'||c==='Notes'?field(c,w[c],null,1):D.includes(c)?field(c,w[c],null,0,'date'):c==='Property Address'||c==='Drive Folder'||c==='WO Form'?field(c,w[c],null,0,'w'):field(c,w[c])).join('')
+  +(!isNew&&(w['Drive Folder']||w['WO Form'])?`<p class="w sub">${w['Drive Folder']?'Drive folder: '+link(w['Drive Folder']):''} ${w['WO Form']?' · WO form: '+link(w['WO Form']):''}</p>`:'')
+  +(!isNew?`<p class="w sub">Last updated ${esc(w['Last Updated']||'never')} by ${esc(w['Updated By']||'—')}</p>`:'');
+ if(!isNew)$('#f_WO').readOnly=true;
+ const nx={'Needs Scheduling':'Scheduled','Scheduled':'Active','Active':'Completed','Completed':'Invoiced'}[w.Status];
+ $('#mLeft').innerHTML=!isNew&&nx?`<button type="button" id="mNext">Move to ${esc(nx)}</button>`:'';
+ if($('#mNext'))$('#mNext').onclick=()=>{$('#f_Status').value=nx;if(nx==='Active'&&!$('#f_DateStarted').value)$('#f_DateStarted').value=today();if(nx==='Completed'&&!$('#f_DateFinished').value)$('#f_DateFinished').value=today();save()};
+ showModal()}
+/* ---------- Tasks ---------- */
+const prio=p=>({High:0,Medium:1,Low:2}[p]??1),isOver=t=>t.Deadline&&t.Deadline<today()&&!['Done','Cancelled'].includes(t.Status);
+function tkMatch(t){const q=$('#tkQ').value.trim().toLowerCase(),w=$('#tkWho').value;if(q&&!TKC.map(c=>t[c]).join(' ').toLowerCase().includes(q))return false;if(w&&t['Assigned To']!==w)return false;return true}
+function trow(t){const done=t.Status==='Done';return `<div class="trow ${isOver(t)?'over':''}"><div>${done?'<span class="chip good">Done</span>':`<button class="done-btn" data-done="${esc(t['Task ID'])}">Mark as done</button>`}</div>
+ <div><div class="t">${esc(t.Title)}</div>${t.Description?`<div class="d">${esc(t.Description)}</div>`:''}<div class="chips"><span class="chip ${t.Priority==='High'?'bad':t.Priority==='Low'?'':'warn'}">${esc(t.Priority||'Medium')}</span>${t.Deadline?`<span class="chip ${isOver(t)?'bad':''}">Due ${esc(t.Deadline)}</span>`:''}${t['Assigned To']?`<span class="chip">${esc(t['Assigned To'])}</span>`:''}${t['Related WO / Client']?`<span class="chip">${esc(t['Related WO / Client'])}</span>`:''}${t.Status==='In Progress'?'<span class="chip">In progress</span>':''}</div></div>
+ <div><button data-tk="${esc(t['Task ID'])}">Edit</button></div></div>`}
+function renderTK(){const ws=[...new Set(TK.map(t=>t['Assigned To']).filter(Boolean))].sort(),sel=$('#tkWho'),cur=sel.value;sel.innerHTML='<option value="">Everyone</option>'+ws.map(w=>`<option ${w===cur?'selected':''}>${esc(w)}</option>`).join('');
+ const open=TK.filter(t=>!['Done','Cancelled'].includes(t.Status)),td=today();
+ const f=[['Overdue',open.filter(isOver).length,1],['Due today',open.filter(t=>t.Deadline===td).length],['High priority open',open.filter(t=>t.Priority==='High').length],['Done today',TK.filter(t=>t.Status==='Done'&&(t['Date Completed']||'').startsWith(td)).length],['New today',TK.filter(t=>(t['Date Created']||'').startsWith(td)).length]];
+ $('#tkFigs').innerHTML=f.map(([l,v,a])=>`<div class="fig ${a&&v?'alert':''}"><b>${v}</b><span>${l}</span></div>`).join('');
+ const L=$('#tkList'),sort=a=>a.sort((x,y)=>prio(x.Priority)-prio(y.Priority)||(x.Deadline||'9').localeCompare(y.Deadline||'9'));
+ if(hist){const rows=TK.filter(t=>['Done','Cancelled'].includes(t.Status)).filter(tkMatch).sort((a,b)=>(b['Date Completed']||'').localeCompare(a['Date Completed']||''));
+  L.innerHTML=`<div><h2>Completed history <small class="sub">(${rows.length})</small></h2>${rows.length?`<div class="scroll"><table class="stack"><thead><tr><th>Task</th><th>Assigned</th><th>Created</th><th>Completed</th><th>Notes</th></tr></thead><tbody>${rows.map(t=>`<tr class="click" data-tk="${esc(t['Task ID'])}"><td>${esc(t.Title)}</td><td>${esc(t['Assigned To'])}</td><td>${esc(t['Date Created'])}</td><td>${esc(t['Date Completed']||t.Status)}</td><td>${esc(t['Completion Notes'])}</td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">No completed tasks yet.</p>'}</div>`;return}
+ const g=[['Overdue',sort(open.filter(t=>isOver(t)&&tkMatch(t)))],['In progress',sort(open.filter(t=>!isOver(t)&&t.Status==='In Progress'&&tkMatch(t)))],['Pending',sort(open.filter(t=>!isOver(t)&&t.Status!=='In Progress'&&tkMatch(t)))],['Done today',TK.filter(t=>t.Status==='Done'&&(t['Date Completed']||'').startsWith(td)&&tkMatch(t))]];
+ L.innerHTML=g.map(([h,ts])=>`<div><h2>${h} <small class="sub">(${ts.length})</small></h2>${ts.map(trow).join('')||`<p class="empty">${loaded.tk?'Nothing here.':'Waiting for the sheet…'}</p>`}</div>`).join('')}
+function openTK(t){const isNew=!t;t=t||{'Task ID':'T-'+today().replace(/-/g,'')+'-'+Math.random().toString(36).slice(2,6).toUpperCase(),'Date Created':today(),Priority:'Medium',Status:'Pending','Assigned To':'Owner',Source:'Task Board'};edit={kind:'tk',obj:{...t},isNew};
+ $('#mTitle').textContent=isNew?'New task':t.Title;
+ $('#mForm').innerHTML=[field('Title',t.Title,null,0,'w'),field('Description',t.Description,null,1),field('Deadline',t.Deadline,null,0,'date'),field('Priority',t.Priority,PRI),field('Assigned To',t['Assigned To']),field('Status',t.Status,TST),field('Related WO / Client',t['Related WO / Client']),field('Source',t.Source),field('Completion Notes',t['Completion Notes'],null,1)].join('')+`<p class="w sub">${esc(t['Task ID'])} · created ${esc(t['Date Created'])}${t['Date Completed']?' · completed '+esc(t['Date Completed']):''}</p>`;
+ $('#mLeft').innerHTML=isNew?'':'<button type="button" class="dan" id="mDel">Delete task</button>';
+ if($('#mDel'))$('#mDel').onclick=()=>{$('#mLeft').innerHTML='<span class="sub">Delete for good?</span> <button type="button" class="dan" id="mDel2">Yes, delete</button>';$('#mDel2').onclick=delTask};showModal()}
+async function markDone(id){const t=TK.find(x=>x['Task ID']===id);if(!t)return;const o={...t,Status:'Done','Date Completed':today()};
+ try{await saveRow('Tasks',TKC,o);await audit('Task',id,'Status',t.Status,'Done','Marked done on Task Board');Object.assign(t,o);render()}catch(e){onErr(e,'mark the task done')}}
+async function delTask(){const o=edit.obj;try{const chk=await get(`Tasks!A${o._row}`);if(((chk[0]||[])[0]||'')!==o['Task ID'])throw{message:'Task moved in the sheet. Refresh and try again.'};
+ await mcp.callTool(SRV,'batch_clear_values',{spreadsheetId:SHEET,ranges:[`Tasks!A${o._row}:N${o._row}`]});await audit('Task',o['Task ID'],'(deleted)',o.Title,'','Deleted on Task Board');TK=TK.filter(t=>t!==TK.find(x=>x['Task ID']===o['Task ID']));hideModal();render()}catch(e){$('#mErr').textContent=e.message||'Delete failed'}}
+/* ---------- Modal + save ---------- */
+function showModal(){$('#mErr').textContent='';$('#modal').classList.add('on');setTimeout(()=>{const f=$('#mForm').querySelector('input:not([readonly]),select,textarea');f&&f.focus()},30)}
+function hideModal(){$('#modal').classList.remove('on');edit=null}
+async function save(){if(!edit)return;const o=edit.obj,before={...o};$('#mForm').querySelectorAll('[data-c]').forEach(el=>o[el.dataset.c]=el.value.trim());
+ if(edit.kind==='wo'&&(!o['WO#']||!o['Property Address'])){$('#mErr').textContent='WO# and property address are required.';return}
+ if(edit.kind==='tk'&&!o.Title){$('#mErr').textContent='Give the task a title.';return}
+ if(edit.kind==='tk'&&o.Status==='Done'&&!o['Date Completed'])o['Date Completed']=today();
+ if(edit.kind==='wo'&&o.Status==='Completed'&&o['Docs Status']!=='Complete'&&!confirmDocs){confirmDocs=true;$('#mErr').textContent='Docs are not marked Complete. Floor 1 rules need photos/videos before a job is fully documented. Press Save again to mark it Completed anyway.';return}
+ confirmDocs=false;$('#mSave').disabled=true;$('#mSave').textContent='Saving…';
+ try{const tab=edit.kind==='wo'?'Work Orders':'Tasks',cols=edit.kind==='wo'?WOC:TKC;await saveRow(tab,cols,o,edit.isNew);
+  const changed=cols.filter(c=>!['Last Updated','Updated By'].includes(c)&&(before[c]||'')!==(o[c]||''));
+  await audit(edit.kind==='wo'?'Work Order':'Task',o[cols[0]],edit.isNew?'(new)':changed.join(', '),edit.isNew?'':changed.map(c=>before[c]||'').join(' | '),edit.isNew?'':changed.map(c=>o[c]||'').join(' | '),edit.isNew?'Created on board':'Edited on board');
+  hideModal();await fetchAll()}catch(e){$('#mErr').textContent=e.message||'Save failed';if(e.code)onErr(e,'save')}
+ finally{$('#mSave').disabled=false;$('#mSave').textContent='Save'}}
+let confirmDocs=false;
+/* ---------- Wiring ---------- */
+function render(){view==='WO'?renderWO():renderTK()}
+function setView(v){view=v;$('#WO').hidden=v!=='WO';$('#TK').hidden=v!=='TK';$('#vWO').setAttribute('aria-pressed',v==='WO');$('#vTK').setAttribute('aria-pressed',v==='TK');$('#ttl').textContent=v==='WO'?'Work Order Board':'Task Board';if(location.hash!=='#'+(v==='WO'?'work-orders':'tasks'))history.replaceState(null,'','#'+(v==='WO'?'work-orders':'tasks'));render()}
+$('#vWO').onclick=()=>setView('WO');$('#vTK').onclick=()=>setView('TK');$('#refresh').onclick=()=>fetchAll();
+['#woQ','#woClient','#woFrom','#woTo'].forEach(s=>$(s).addEventListener('input',renderWO));['#tkQ','#tkWho'].forEach(s=>$(s).addEventListener('input',renderTK));
+$('#woPast').onclick=()=>{past=!past;$('#woPast').setAttribute('aria-pressed',past);$('#woPast').classList.toggle('pri',past);renderWO()};
+$('#tkHist').onclick=()=>{hist=!hist;$('#tkHist').setAttribute('aria-pressed',hist);$('#tkHist').classList.toggle('pri',hist);renderTK()};
+$('#woNew').onclick=()=>openWO();$('#tkNew').onclick=()=>openTK();
+$('#woBoard').addEventListener('click',e=>{const el=e.target.closest('[data-wo]');if(el)openWO(WO.find(w=>w['WO#']===el.dataset.wo))});
+$('#tkList').addEventListener('click',e=>{const d=e.target.closest('[data-done]');if(d){d.disabled=true;d.textContent='Saving…';markDone(d.dataset.done);return}const el=e.target.closest('[data-tk]');if(el)openTK(TK.find(t=>t['Task ID']===el.dataset.tk))});
+$('#mCancel').onclick=hideModal;$('#mSave').onclick=save;$('#modal').addEventListener('click',e=>{if(e.target.id==='modal')hideModal()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&edit)hideModal()});
+window.addEventListener('hashchange',()=>setView(location.hash==='#tasks'?'TK':'WO'));
+setView(location.hash==='#tasks'?'TK':'WO');
+(async()=>{try{mcp=await claude.use('mcp')}catch(e){}
+ if(!mcp){$('#sync').textContent='Not connected';msg('This view can\'t reach Google Sheets. Open the boards on claude.ai while signed in to load Floor 1 HQ.',1);return}
+ await fetchAll();setInterval(()=>{if(!document.hidden&&!edit)fetchAll()},120000)})();
+}
+</script>
+</body></html>

@@ -1,0 +1,8 @@
+# THIS SHIFT: Calendar Manager daily run (afternoon, America/New_York)
+Act as Calendar Manager (and log as it).
+1. Process any Pending handoffs To Calendar Manager exactly as in the intake rules: create/update the event "<WO#> – <address>" (all-day unless a time is known), description with client, scope, workers and Drive link, popup reminders 1440 and 60 minutes before, no attendees; save the event id to Calendar Event ID.
+2. Sync: every Work Orders row with Status Scheduled or Active and a Scheduled Date must have a matching event on that date; create or fix as needed. Rows Cancelled → if Floor 1 made an event, update its title to start with "CANCELLED – " (do not delete).
+3. Conflicts: same worker on two WOs the same day, Scheduled WOs with no Assigned Workers, or Scheduled Date in the past while Status is still Scheduled → Red Flags rows (no duplicates of unresolved flags) and one Owner task each.
+4. Tomorrow's schedule: list tomorrow's WOs (Scheduled Date = tomorrow) and Floor 1 calendar events, grouped by worker: time, WO#, address, scope in one line. Append ONE Handoffs row To WhatsApp Manager, Type "Send tomorrow's schedule", Reference = tomorrow's date, Payload = the schedule text (leave Pending). If there is no work tomorrow, say "No jobs scheduled for <date>" in the payload.
+5. Also create (or update, if one exists for that date) a Gmail DRAFT to the owner's own address (the account's address; find it from a message in SENT) with subject "[F1] Schedule for <date>" and the schedule as the body. Do NOT send it.
+6. Audit Log rows for each create/update. Finish with a 2–4 line summary including tomorrow's job count.
