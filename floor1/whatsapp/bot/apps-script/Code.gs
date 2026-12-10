@@ -75,34 +75,55 @@ function upsertContact(phone, name, when) {
   return { name: name, role: role, prev: '' };
 }
 
-/* ---------- instant rule-based replies (free) ---------- */
+/* ---------- instant rule-based replies (free) ----------
+ * Rules from David (Full Turns bot owns the jobs):
+ *  - job changes (assign / done / paid / cancel) -> "Message the Full Turns bot for that."
+ *  - job info only in group chats, never one-on-one
+ *  - never post lockbox/alarm codes, phone numbers or prices in a group (scrub())
+ */
+const CHANGE_WORDS = /\b(assign|assigned|reassign|done|complete|completed|finished|paid|unpaid|cancel|cancelled|canceled|mark|reschedule|move it|change)\b/i;
+const BOT_REDIRECT = 'Message the Full Turns bot for that.';
+
 function autoReply(m, c) {
   const raw = (m.text || '').trim();
   const t = raw.toLowerCase();
   const team = c.role === 'Owner' || c.role === 'Crew';
   const command = /^(help|menu|today|tomorrow|tasks|status\b)/.test(t);
+  const jobCommand = /^(today|tomorrow|status\b)/.test(t);
 
   if (m.isGroup) {                       // in groups: only answer team commands, never chatter
-    if (!command || !team) return '';
+    if (!team) return '';
+    if (!command) return CHANGE_WORDS.test(raw) && /\d/.test(raw) ? BOT_REDIRECT : '';
   } else if (!team) {                    // strangers / clients: one polite note per 24h
     const last = c.prev instanceof Date ? c.prev : (c.prev ? new Date(String(c.prev).replace(' ', 'T')) : null);
     if (last && !isNaN(last) && (Date.now() - last.getTime()) < 24 * 3600 * 1000) return '';
     return 'Thanks for your message. The Full Turns team has received it and will get back to you shortly.';
+  } else {                               // team member one-on-one: no job talk here
+    if (jobCommand) return 'Job updates are posted in the Floor 1 group. For job changes, message the Full Turns bot.';
+    if (CHANGE_WORDS.test(raw)) return BOT_REDIRECT;
   }
 
   if (t === 'help' || t === 'menu') {
-    return 'Floor 1 commands:\n• today – jobs today\n• tomorrow – jobs tomorrow\n• status <WO# or address>\n' +
-      (c.role === 'Owner' ? '• tasks – your open tasks\n' : '') +
-      'Send photos with the WO# or address in the caption and I\'ll file them.';
+    return 'Floor 1 commands (in the group):\n• today – jobs today\n• tomorrow – jobs tomorrow\n• status <WO# or address>\n' +
+      (c.role === 'Owner' ? '• tasks – your open tasks (direct message)\n' : '') +
+      'To assign, finish, cancel or mark a job paid: message the Full Turns bot.';
   }
-  if (t === 'today' || t === 'tomorrow') return jobsOn(t === 'today' ? 0 : 1);
-  if (t.indexOf('status') === 0) return woStatus(raw.slice(6).trim());
-  if (t === 'tasks') return c.role === 'Owner' ? ownerTasks() : '';
+  if (t === 'today' || t === 'tomorrow') return scrub(jobsOn(t === 'today' ? 0 : 1));
+  if (t.indexOf('status') === 0) return scrub(woStatus(raw.slice(6).trim()));
+  if (t === 'tasks') return c.role === 'Owner' && !m.isGroup ? scrub(ownerTasks()) : '';
   if (['image', 'video', 'document'].indexOf(m.type) !== -1) {
-    return m.text ? 'Got it ✅ File saved for: ' + m.text
-                  : 'Got it ✅ File saved. Reply with the WO# or address so I can file it in the right job.';
+    return 'Got it ✅ Saved for Floor 1. Job photos also go to the Full Turns bot.';
   }
-  return 'Got it ✅ Logged. I\'ll follow up shortly. (Type "help" for commands.)';
+  return 'Got it ✅ Logged. (Type "help" for commands.)';
+}
+
+/* Remove codes, phone numbers and prices before anything is posted. */
+function scrub(text) {
+  return String(text || '')
+    .replace(/\b(lock ?box|alarm|gate|door|entry|access|key ?pad)( code)?\s*[:#-]?\s*[A-Za-z0-9*#-]{2,}/gi, '$1 code: (see the Full Turns bot)')
+    .replace(/\bcode\s*[:#-]?\s*[A-Za-z0-9*#-]{3,}/gi, 'code: (hidden)')
+    .replace(/(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/g, '(phone hidden)')
+    .replace(/\$\s?\d[\d,]*(\.\d+)?/g, '(price hidden)');
 }
 
 function woRows() {
@@ -141,7 +162,8 @@ function outbox() {
     const r = rows[i];
     if (r[7] === 'Approved' && (!r[8] || r[8] === 'Waiting')) {
       sh.getRange(i + 1, 9).setValue('Sending');
-      out.push({ row: i + 1, to: String(r[2]).replace(/^'/, ''), text: String(r[4]) });
+      const to = String(r[2]).replace(/^'/, '');
+      out.push({ row: i + 1, to: to, text: /@g\.us$/.test(to) ? scrub(r[4]) : String(r[4]) });
     }
   }
   return { rows: out };
