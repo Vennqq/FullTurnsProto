@@ -25,6 +25,7 @@ const log = pino({ level: 'info' });
 const MAX_MEDIA = 8 * 1024 * 1024;           // 8 MB per file sent to Drive
 const OUTBOX_EVERY_MS = 60 * 1000;           // check approved messages every minute
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const toJids = list => (list || []).map(n => String(n).replace(/\D/g, '')).filter(Boolean).map(n => n + '@s.whatsapp.net');
 
 let sock = null;
 let lastQr = '';
@@ -112,10 +113,11 @@ async function onMessage(msg) {
   try { ans = await script('incoming', payload); }
   catch (e) { log.error({ err: e.message }, 'sheet logging failed'); return; }
 
-  if (ans && ans.reply) {
+  // Rule 3: only ever answer inside a group (Floor 1's own group), never one-on-one.
+  if (ans && ans.reply && isJidGroup(chat)) {
     await sock.sendPresenceUpdate('composing', chat).catch(() => {});
     await sleep(1200 + Math.random() * 1500);
-    await sock.sendMessage(chat, { text: ans.reply }, { quoted: msg }).catch(e => log.error(e, 'reply failed'));
+    await sock.sendMessage(chat, { text: ans.reply, mentions: toJids(ans.mentions) }, { quoted: msg }).catch(e => log.error(e, 'reply failed'));
   }
 }
 
@@ -137,17 +139,13 @@ async function sendOutbox() {
         if (r.text) await sock.sendMessage(g.id, { text: r.text });
         result.ok = true; result.id = g.id;
       } else {
-        const jid = to.includes('@') ? to : to.replace(/\D/g, '') + '@s.whatsapp.net';
-        if (!jid.endsWith('@g.us')) {
-          const [hit] = await sock.onWhatsApp(jid);
-          if (!hit || !hit.exists) throw new Error('Number is not on WhatsApp');
-        }
-        const sent = await sock.sendMessage(jid, { text: r.text });
+        if (!to.endsWith('@g.us')) throw new Error('One-on-one messages are turned off (group only)');
+        const sent = await sock.sendMessage(to, { text: r.text, mentions: toJids(r.mentions) });
         result.ok = true; result.id = sent?.key?.id || '';
       }
     } catch (e) { result.error = e.message; }
     await script('sent', result).catch(e => log.error({ err: e.message }, 'could not mark sent'));
-    await sleep(3000 + Math.random() * 4000);   // go slow: fewer bans
+    await sleep(4000 + Math.random() * 4000);   // one message per update, a few seconds apart
   }
 }
 

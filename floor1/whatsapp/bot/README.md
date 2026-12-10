@@ -18,3 +18,13 @@ Links a spare WhatsApp account (like WhatsApp Web) to the Floor 1 HQ sheet.
 `apps-script/Code.gs` is the sheet side (Extensions → Apps Script in the HQ sheet, deploy as Web app).
 
 Unofficial WhatsApp client (Baileys): WhatsApp may ban the number. Keep volume low and avoid messaging strangers.
+
+## Rule 3 (from David): group only, tracker only
+- Floor 1 posts ONLY in its own WhatsApp group (named "Floor 1"; set GROUP_NAME to change). It never messages anyone one-on-one; the bot refuses one-on-one sends.
+- Posts come only from the Full Turns tracker (read only): new "Bot Log" rows + that job's "Work Orders" row. `trackerTick` runs every minute (setup() installs it).
+- Templates: Assigned "@<worker> new job WO ___: <address>, <issue>. Photos: <link>." / Reassigned "@<old> you're off WO ___, don't go. @<new> it's yours: ..." / Cancelled "@<worker> WO ___ is CANCELLED, don't go." / Done "WO ___ done ✅ (<worker>)."
+- Own record in HQ tab "WhatsApp Posted" (WO #, worker, state) so nothing posts twice. The first run only remembers current jobs; it posts nothing.
+- Workers are tagged by their name in the tracker's Workers tab (a real @mention if the tab has their number). Missing or matching two people: the admin (ADMIN_PHONE / OWNER_PHONE) is tagged instead.
+- Codes, client phones, prices and payment amounts are removed before posting ("ask an admin for the code").
+- If someone in the group says done / can't go / asks for a change: nothing changes; the admin is tagged and a Handoff goes to Task Master.
+- One message per update, 4–8 seconds apart, at most 5 a minute.
