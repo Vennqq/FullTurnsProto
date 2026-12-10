@@ -1,4 +1,4 @@
-// David's 16 test cases (section 9 of the full instructions) + the other code checks.
+// David's 23 test cases (section 9 of the full instructions) + the other code checks.
 // Runs against a FAKE copy of the tracker. Run: npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +9,7 @@ import { unsafeReasons as botFilter } from '../safety.js';
 const plain = x => JSON.parse(JSON.stringify(x));
 const LINK = 'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp';
 const ADRIAN_LID = '90000000000001@lid', VENN_LID = '90000000000002@lid', DAVID = ADMINS.David, WORKER = '90000000000999@lid';
-const all = [];                                       // every env, for the end-of-run checks (test 16, no tracker writes)
+const all = [];                                       // every env, for the end-of-run checks (test 17, no tracker writes)
 
 function fresh(opts) { const env = makeEnv(opts); all.push(env); assert.equal(env.tick(), 'seeded'); return env; }
 const ho = (env, to, type) => env.handoffs().filter(h => h[3] === to && (!type || h[4] === type));
@@ -176,7 +176,7 @@ test('14. WHATSAPP_POSTING = OFF → nothing sent', () => {
   assert.equal(env.outboxRows().length, 0);
   assert.deepEqual(plain(env.api.outbox().rows), []);
   const on = fresh();                                    // switching OFF also holds rows already queued
-  const k = withJob(on); on.edit(k, { worker: 'Luis' }); on.settle();
+  const k = withJob(on); on.edit(k, { worker: 'Luis', status: 'Assigned' }); on.settle();
   assert.equal(on.outboxRows().length, 1);
   on.setMode('OFF'); assert.deepEqual(plain(on.api.outbox().rows), []);
   on.setMode('maybe'); assert.deepEqual(plain(on.api.outbox().rows), []);
@@ -203,7 +203,7 @@ test('First run remembers everything silently; DRY_RUN is the default and only w
   assert.equal(env.posts().length, 0); assert.equal(env.handoffs().length, 0);
   assert.equal(env.api.postingMode(), 'DRY_RUN');
   env.edit(env.addRow({ wo: '2-1', client: 'A', address: '2 A St', status: 'Needs Assignment' }), {}); env.settle();
-  env.edit(env.tr.getSheetByName('Work Orders').rows.length - 1, { worker: 'Bryan' }); env.settle();
+  env.edit(env.tr.getSheetByName('Work Orders').rows.length - 1, { worker: 'Bryan', status: 'Assigned' }); env.settle();
   assert.equal(env.outboxRows().length, 0);
   assert.ok(env.audit().some(a => a[4] === 'DRY RUN – would post' && a[6] === '@Bryan new job WO 2-1: 2 A St. Photos: not added yet.'));
 });
@@ -284,16 +284,147 @@ test('Code.gs and safety.js have the identical filter', () => {
   assert.ok(botFilter('lockbox 4521', []).length > 0);
 });
 
-test('The tracker can only be read: one read-only door in the code, and no writes happened in any test', () => {
+test('The tracker is read only except ONE door that appends 9 cells (A to I) to "GC Reports"; no other write happened in any test', () => {
   const src = fs.readFileSync(CODE_PATH, 'utf8');
-  const door = src.slice(src.indexOf('function readTrackerTab'), src.indexOf('/* ============================== settings'));
-  assert.ok(!/\.(set|append|insert|delete|clear|sort|copyTo|moveTo|protect|hide|getRange)\w*\(/.test(door.replace('getDataRange().getDisplayValues()', '').replace(/P\(\)\.setProperty/g, '')));
-  assert.equal((src.match(/openById\(/g) || []).length, 3);      // HQ, and twice inside readTrackerTab
-  assert.equal(src.indexOf('TRACKER_ID ='), -1);                // no hard-coded tracker id
+  const door = src.slice(src.indexOf('function trackerBook'), src.indexOf('/* ============================== settings'));
+  const read = door.slice(door.indexOf('function readTrackerTab'), door.indexOf('const GC_TAB'));
+  const append = door.slice(door.indexOf('function appendGcReport'));
+  const WRITE = /\.(set|append|insert|delete|clear|sort|copyTo|moveTo|protect|hide|getRange|duplicate|rename)\w*\(/;
+  assert.ok(!WRITE.test(read.replace('getDataRange().getDisplayValues()', '')));
+  assert.ok(!WRITE.test(door.slice(0, door.indexOf('function readTrackerTab')).replace(/P\(\)\.setProperty/g, '')));
+  assert.ok(!WRITE.test(append.replace('sh.appendRow(row)', '')), 'appendGcReport may only appendRow');
+  assert.ok(append.includes('.slice(0, 9)') && append.includes('while (row.length < 9)'));
+  assert.ok(door.includes("const GC_TAB = 'GC Reports';") && append.includes('getSheetByName(GC_TAB)'));
+  assert.equal((src.match(/openById\(/g) || []).length, 2);          // HQ, and once inside trackerBook
+  assert.equal((src.match(/trackerBook\(/g) || []).length, 3);       // defined, used by readTrackerTab and appendGcReport only
+  assert.equal((src.match(/appendGcReport\(/g) || []).length, 2);    // defined, used by gcReport only
+  assert.equal(src.indexOf('TRACKER_ID ='), -1);                     // no hard-coded tracker id
   assert.ok(!src.includes(REAL_TRACKER));
 });
 
-test('16. After the whole test: the TEST COPY is the only tracker that was opened', () => {
+/* ---------- Dec 11 update: Finished tab, Waiting steps, second worker, GC Reports ---------- */
+const JOSEFFA = '90000000000103@lid', LUIS = '90000000000101@lid';
+const FONTANA = '8835 Fontana Ln, Baltimore MD 21234';
+
+test('16. Completed row moved from Work Orders to Finished → no "new job", no "missing" flag, no second "done" post', () => {
+  for (const order of ['copy first, then delete', 'delete first, then copy']) {
+    const env = fresh();
+    const i = withJob(env, { worker: 'Luis', status: 'Assigned' });
+    env.edit(i, { status: 'Completed' }); env.settle();
+    const p = env.posts().length, h = env.handoffs().length;
+    assert.equal(env.posts()[p - 1], 'WO 4985-1 done ✅ (Luis).');
+    if (order === 'copy first, then delete') { env.copyToFinished(i); env.tick(); env.removeRow(i); }
+    else { const row = env.tr.getSheetByName('Work Orders').rows[i].slice(); env.removeRow(i); env.tick(); env.finished().push(row); }
+    env.settle(); env.settle();
+    assert.equal(env.posts().length, p, order);
+    assert.equal(env.handoffs().length, h, order);
+    assert.equal(env.flags().filter(f => f[1] === 'job row missing').length, 0, order);
+  }
+  const env = fresh({ finished: false });                // the Finished tab isn't there yet: still works
+  const i = withJob(env); env.edit(i, { worker: 'Luis', status: 'Assigned' }); env.settle();
+  assert.equal(env.posts().length, 1);
+});
+
+test('18. Second row, same address, Trade Cleaning, Joseffa, Waiting → NO post (handoffs only)', () => {
+  const env = fresh();
+  env.addRow({ wo: '-', client: 'Better MGMT', address: FONTANA, unit: '3', trade: 'Paint/Punch', worker: 'Luis', status: 'Assigned' });
+  env.addRow({ wo: '-', client: 'Better MGMT', address: FONTANA, unit: '3', trade: 'Cleaning', worker: 'Joseffa', status: 'Waiting' });
+  env.settle();
+  assert.deepEqual(env.posts(), ['@Luis new job, Paint/Punch: 8835 Fontana Ln. Photos: not added yet.']);
+  assert.equal(ho(env, 'Calendar Manager', 'Upcoming step (not confirmed)').length, 1);
+  assert.equal(ho(env, 'Task Master', 'Upcoming step (not confirmed)').length, 1);
+  assert.ok(ho(env, 'Calendar Manager', 'Upcoming step (not confirmed)')[0][6].includes('must NOT go yet'));
+});
+
+test('19. That row Waiting → Assigned → ONE "new job, Cleaning" post tagging Joseffa', () => {
+  const env = fresh();
+  env.addRow({ wo: '-', client: 'Better MGMT', address: FONTANA, trade: 'Paint/Punch', worker: 'Luis', status: 'Completed' });
+  const c = env.addRow({ wo: '-', client: 'Better MGMT', address: FONTANA, trade: 'Cleaning', worker: 'Joseffa', status: 'Waiting' });
+  env.settle();
+  const p = env.posts().length;
+  env.edit(c, { worker: 'Bryan' }); env.settle();          // worker changed while Waiting: still no post
+  env.edit(c, { worker: 'Joseffa' }); env.settle();
+  assert.equal(env.posts().length, p);
+  env.edit(c, { status: 'Assigned' }); env.settle(); env.settle();
+  assert.deepEqual(env.posts().slice(p), ['@Joseffa new job, Cleaning: 8835 Fontana Ln. Photos: not added yet.']);
+  assert.deepEqual(JSON.parse(env.outboxRows().slice(-1)[0][12]).mentions, [{ name: 'Joseffa', jid: JOSEFFA }]);
+  assert.equal(ho(env, 'Calendar Manager', 'Step confirmed').length, 1);
+  const w = env.addRow({ wo: '-', client: 'Better MGMT', address: FONTANA, trade: 'Flooring', worker: '', status: 'Waiting' });
+  env.settle(); env.edit(w, { status: 'Needs Assignment' }); env.settle();   // Waiting → Needs Assignment: nothing
+  assert.equal(env.posts().length, p + 1);
+});
+
+test('20. Two "-" rows on one address with different Trade → two jobs, no "changed" ping-pong', () => {
+  const env = fresh();
+  env.addRow({ wo: '-', client: 'Better MGMT', address: FONTANA, trade: 'Paint/Punch', worker: 'Luis', status: 'Assigned' });
+  env.addRow({ wo: '-', client: 'Better MGMT', address: FONTANA, trade: 'Cleaning', worker: 'Joseffa', status: 'Assigned' });
+  env.settle();
+  assert.equal(ho(env, 'Work Order Manager', 'New job in tracker').length, 2);
+  assert.deepEqual(env.posts().sort(), ['@Joseffa new job, Cleaning: 8835 Fontana Ln. Photos: not added yet.', '@Luis new job, Paint/Punch: 8835 Fontana Ln. Photos: not added yet.']);
+  const p = env.posts().length, h = env.handoffs().length;
+  for (let k = 0; k < 6; k++) env.tick();
+  assert.equal(env.posts().length, p); assert.equal(env.handoffs().length, h);
+  assert.equal(ho(env, 'Task Master', 'Unclear tracker row: duplicate WO #').length, 0);
+});
+
+test('Second worker joins / one worker removed → the two new templates, nothing for the one who stays', () => {
+  const env = fresh();
+  const i = withJob(env, { worker: 'Luis', status: 'Assigned' });
+  const p = env.posts().length;
+  env.edit(i, { worker: 'Luis & Bryan' }); env.settle();
+  env.edit(i, { worker: 'Luis' }); env.settle();
+  assert.deepEqual(env.posts().slice(p), ['@Bryan joins WO 4985-1 with Luis: 1808 Walbrook Ave.', '@Bryan you\'re off WO 4985-1, don\'t go.']);
+  assert.ok(env.posts().slice(p).every(t => !t.includes('@Luis')));
+});
+
+test('21. Worker says "done 8835 Fontana" (one open job) → one GC Reports row, Sure yes, D-G filled; nothing in the group; tracker unchanged', () => {
+  const env = fresh();
+  env.addRow({ wo: '-', client: 'Better MGMT', address: FONTANA, unit: '3', trade: 'Cleaning', worker: 'Joseffa', status: 'Assigned' });
+  env.settle();
+  const p = env.posts().length, before = env.snapshot();
+  env.say(JOSEFFA, 'done 8835 Fontana');
+  assert.equal(env.gcRows().length, 1);
+  const r = env.gcRows()[0];
+  assert.deepEqual(plain(r.slice(1)), ['Joseffa', 'done', '-', 'Better MGMT', FONTANA, '3', 'yes', 'done 8835 Fontana']);
+  assert.match(r[0], /^\d{4}-\d\d-\d\d \d\d:\d\d$/);
+  assert.equal(r.length, 9);                              // J-K never written
+  assert.equal(env.posts().length, p);
+  assert.equal(env.snapshot(), before);                   // Work Orders, Finished, Workers, Bot Log untouched
+  env.say(JOSEFFA, 'nandito na, gate code is ABC');      // started; unsafe text is hidden
+  assert.deepEqual(plain(env.gcRows()[1].slice(2)), ['started', '-', 'Better MGMT', FONTANA, '3', 'yes', '(hidden)']);
+  env.say(JOSEFFA, "can't get in, no key");
+  assert.equal(env.gcRows()[2][2], 'problem');
+  assert.equal(env.posts().length, p);
+});
+
+test('22. Worker with two open jobs says "done na" → GC Reports row with D-G empty, Sure no', () => {
+  const env = fresh();
+  env.addRow({ wo: '4985-1', client: 'A', address: '1808 Walbrook Ave', worker: 'Luis', status: 'Assigned' });
+  env.addRow({ wo: '4985-2', client: 'A', address: '12 Park Gate Rd', worker: 'Luis & Bryan', status: 'In Progress' });
+  env.addRow({ wo: '4985-3', client: 'A', address: '9 Oak St', worker: 'Luis', status: 'Waiting' });     // not open yet
+  env.settle();
+  env.say(LUIS, 'done na');
+  assert.deepEqual(plain(env.gcRows()[0].slice(1)), ['Luis', 'done', '', '', '', '', 'no', 'done na']);
+  env.say(LUIS, 'tapos na sa Park Gate');                  // names one of the two → sure
+  assert.deepEqual(plain(env.gcRows()[1].slice(3, 8)), ['4985-2', 'A', '12 Park Gate Rd', '', 'yes']);
+});
+
+test('23. "done na ba?" (a question) or an admin saying done → no GC Reports row', () => {
+  const env = fresh();
+  env.addRow({ wo: '4985-1', client: 'A', address: '1808 Walbrook Ave', worker: 'Luis', status: 'Assigned' });
+  env.settle();
+  const p = env.posts().length;
+  env.say(LUIS, 'done na ba?');
+  env.say(LUIS, 'done na ba');
+  env.say(ADRIAN_LID, 'done');
+  env.say(DAVID, 'tapos na 1808 Walbrook');
+  env.say(LUIS, 'good morning');                           // greetings / jokes: nothing
+  env.say(WORKER, 'done na ako');                          // not in the Workers tab: nothing
+  assert.equal(env.gcRows().length, 0);
+  assert.equal(env.posts().length, p);
+});
+
+test('17. After the whole test: the TEST COPY is the only tracker that was opened', () => {
   assert.ok(all.length > 10);
   for (const env of all) {
     assert.ok(env.opened.every(id => id === TEST_COPY), 'opened ' + env.opened.join(','));

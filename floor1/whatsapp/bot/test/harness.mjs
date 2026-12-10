@@ -42,7 +42,7 @@ export const REAL_TRACKER = '1JRS7ol5chi1uywz4g7IIvu-0yHuV7fzFXoeJ-eNr6s8';
 export const GROUP = '120363000000000001@g.us';
 export const ADMINS = { Adrian: '15550000001', Venn: '15550000002', David: '15550000003' };
 
-export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMINS, group = GROUP } = {}) {
+export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMINS, group = GROUP, finished = true } = {}) {
   const config = [['Key', 'Value']];
   if (mode !== null) config.push(['WHATSAPP_POSTING', mode]);
   if (safePhrases) config.push(['SAFE_PHRASES', safePhrases]);
@@ -55,14 +55,18 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
     'WhatsApp Outbox': [['Msg ID', 'Created At', 'To', 'To Name', 'Text', 'Reference', 'Created By', 'Approval', 'Status', 'Sent At', 'WA Id', 'Error', 'Extra']],
     'WhatsApp Contacts': [['Phone', 'LID', 'Name', 'Role', 'Last Seen', 'Notes']],
   });
+  const WO_HEAD = ['WO #', 'Date Received', 'Client', 'Property Address', 'Unit', 'Scope of Work', 'Trade', 'Assigned Worker', 'Assigned By', 'Status', 'Scheduled Date', 'Completed Date', 'Posted to WhatsApp', 'Invoice #', 'Email', 'Notes', 'Bot Notes'];
   const tr = new Book({
     'Work Orders': [['WO #', 'Date Received', 'Client', 'Property Address', 'Unit', 'Scope of Work', 'Trade', 'Assigned Worker', 'Assigned By', 'Status', 'Scheduled Date', 'Completed Date', 'Posted to WhatsApp', 'Invoice #', 'Email', 'Notes', 'Bot Notes']],
-    'Workers': [['Worker', 'Trade', 'WhatsApp / Phone', 'Active'], ...(workers || [['Luis', 'Paint', '14105550101', 'TRUE'], ['Bryan', 'Paint', '14105550102', 'TRUE'], ['Old Guy', 'Paint', '', 'FALSE']])],
+    'Workers': [['Worker', 'Trade', 'WhatsApp / Phone', 'Active'], ...(workers || [['Luis', 'Paint', '14105550101', 'TRUE'], ['Bryan', 'Paint', '14105550102', 'TRUE'], ['Joseffa', 'Cleaning', '14105550103', 'TRUE'], ['Old Guy', 'Paint', '', 'FALSE']])],
     'Bot Log': [['Time', 'Source', 'WO #', 'Client', 'What happened', 'Details']],
+    'GC Reports': [['Time', 'Worker', 'Report', 'WO #', 'Client', 'Property Address', 'Unit', 'Sure', 'Said', 'Bot status', 'Bot time']],
   });
+  if (finished) tr.tabs['Finished'] = new Sheet('Finished', [WO_HEAD]);
   const opened = [], trackerWrites = [];
-  for (const sh of Object.values(tr.tabs)) {                     // trap: any write to the tracker is recorded
-    sh.appendRow = () => trackerWrites.push(sh.name + ': appendRow');
+  for (const sh of Object.values(tr.tabs)) {                     // trap: any write to the tracker is recorded...
+    const real = sh.appendRow.bind(sh);                          // ...except appending ONE 9-cell row (A to I) to GC Reports
+    sh.appendRow = r => (sh.name === 'GC Reports' && r.length === 9 && r.every(v => typeof v === 'string')) ? real(r) : trackerWrites.push(sh.name + ': appendRow');
     const gr = sh.getRange.bind(sh);
     sh.getRange = (...a) => { const r = gr(...a); return { ...r, setValues: () => trackerWrites.push(sh.name + ': setValues'), setValue: () => trackerWrites.push(sh.name + ': setValue') }; };
   }
@@ -88,8 +92,9 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
   vm.runInContext(fs.readFileSync(CODE_PATH, 'utf8') +
     '\n;globalThis.__api = { incoming, outbox, trackerTick, gate, unsafeReasons, postingMode, syncMembers, streetOnly };', ctx);
   const api = ctx.__api;
-  const cols = { wo: 0, client: 2, address: 3, unit: 4, scope: 5, worker: 7, status: 9, scheduled: 10, notes: 15, botNotes: 16 };
+  const cols = { wo: 0, client: 2, address: 3, unit: 4, scope: 5, trade: 6, worker: 7, status: 9, scheduled: 10, notes: 15, botNotes: 16 };
   const wo = tr.getSheetByName('Work Orders').rows;
+  const fin = () => tr.getSheetByName('Finished').rows;
   let n = 0;
   const env = {
     api, hq, tr, props, opened, trackerWrites,
@@ -105,6 +110,11 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
     /** edit cells of row i */
     edit: (i, f) => { for (const [k, v] of Object.entries(f)) wo[i][cols[k]] = v; },
     removeRow: i => wo.splice(i, 1),
+    /** copy row i of Work Orders to Finished (the Full Turns bot moves a done job) */
+    copyToFinished: i => { fin().push(wo[i].slice()); return fin().length - 1; },
+    finished: fin,
+    gcRows: () => tr.getSheetByName('GC Reports').rows.slice(1),
+    snapshot: () => JSON.stringify(Object.fromEntries(Object.entries(tr.tabs).filter(([k]) => k !== 'GC Reports').map(([k, v]) => [k, v.rows]))),
     tick: () => api.trackerTick(),
     settle: () => { api.trackerTick(); return api.trackerTick(); },     // a change must be seen on two reads
     setMode: m => { const c = hq.getSheetByName('Config').rows; const r = c.find(x => x[0] === 'WHATSAPP_POSTING'); if (r) r[1] = m; else c.push(['WHATSAPP_POSTING', m]); },
@@ -119,6 +129,7 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
     { id: ADMINS.David + '@s.whatsapp.net' },
     { id: '90000000000101@lid', phoneNumber: '14105550101@s.whatsapp.net' },
     { id: '90000000000102@lid', phoneNumber: '14105550102@s.whatsapp.net' },
+    { id: '90000000000103@lid', phoneNumber: '14105550103@s.whatsapp.net' },
     { id: '90000000000999@lid', phoneNumber: '14105550999@s.whatsapp.net' },
   ] });
   return env;

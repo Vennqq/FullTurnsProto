@@ -1,8 +1,9 @@
 # Floor 1 WhatsApp Manager
 
-Links a spare WhatsApp account (like WhatsApp Web) to the Floor 1 HQ sheet. Built to "FLOOR 1 ↔ FULL TURNS BOT: FULL INSTRUCTIONS" (Dec 11, 2026). If that document and this code disagree, the document wins; tell Adrian.
+Links a spare WhatsApp account (like WhatsApp Web) to the Floor 1 HQ sheet. Built to "FLOOR 1 ↔ FULL TURNS BOT: FULL INSTRUCTIONS" (Dec 11, 2026, with the Dec 11 update: Waiting steps, Finished tab, GC Reports). If that document and this code disagree, the document wins; tell Adrian.
 
-- Reads the Full Turns bot's tracker every minute (read only) and posts fixed-template job notices in ONE group.
+- Reads the tracker's Work Orders and Finished tabs every minute and posts fixed-template job notices in ONE group.
+- When a worker says done / started / a problem (without tagging the bot), appends ONE row to the tracker's "GC Reports" tab (columns A to I) so the Full Turns bot can ask an admin. That is the only write to the tracker.
 - Every incoming message is logged to the **WhatsApp Inbox** tab. Photos/files go to the Drive folder **WhatsApp Uploads**.
 - Never a DM, never another group, never clients or property managers.
 
@@ -28,8 +29,9 @@ Unofficial WhatsApp client (Baileys): WhatsApp may ban the number. Keep volume l
 ## Safety (built as code)
 | Rule | Where |
 |---|---|
-| Tracker is read only (one door: `readTrackerTab`, read calls only, no hard-coded ID) | Code.gs, static test |
-| Fixed templates only: new job, reassigned, unassigned, cancelled, done | `buildPost()` |
+| Tracker is read only (one door `trackerBook`: `readTrackerTab` reads; `appendGcReport` appends 9 cells to GC Reports and nothing else; no hard-coded ID) | Code.gs, static test, write trap in the test harness |
+| Waiting rows: no post until Waiting → Assigned; key for "-" rows includes Trade; a job moving to Finished is the same job | `trackerJobs()`, `targetTold()`, `buildPosts()` |
+| Fixed templates only: new job, reassigned, unassigned, 2nd worker joins, one worker off, cancelled, done | `buildPosts()` |
 | Two reads must agree before acting; no change = no post | `trackerTick()` |
 | Final filter (codes, keys, passwords, phones, emails, money, 4–6 digit numbers, non-Drive links) | `unsafeReasons()` in Code.gs and identical `safety.js` before sending |
 | One group only; the bot answers only there, only when tagged or replied to | `incoming()`, `index.js` |
@@ -40,4 +42,4 @@ Unofficial WhatsApp client (Baileys): WhatsApp may ban the number. Keep volume l
 | Changes needed in the tracker → Handoff to an admin | `act()` |
 
 ## Tests
-`npm test` runs the spec's 16 cases plus 9 extra checks against a fake TEST COPY (25 tests). Last run: `test/LAST_RUN.txt`.
+`npm test` runs the spec's 23 cases plus 10 extra checks against a fake TEST COPY (33 tests). Last run: `test/LAST_RUN.txt`.

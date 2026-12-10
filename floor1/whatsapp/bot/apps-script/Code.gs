@@ -1,11 +1,12 @@
 /**
  * Floor 1 WhatsApp Manager — sheet side (Google Apps Script, free)
  * Lives inside the "00 Floor 1 HQ" sheet (Extensions > Apps Script), deployed as a Web app.
- * Follows "FLOOR 1 ↔ FULL TURNS BOT: FULL INSTRUCTIONS" (Dec 11, 2026). If this code and that document disagree,
+ * Follows "FLOOR 1 ↔ FULL TURNS BOT: FULL INSTRUCTIONS" (Dec 11, 2026, with the Dec 11 update: Waiting, Finished, GC Reports). If this code and that document disagree,
  * the document wins: tell Adrian.
  *
  * SAFETY IS CODE:
- *  - The tracker is opened ONLY through readTrackerTab(), which can only read values. There is no write path.
+ *  - The tracker is opened ONLY through trackerBook, used by readTrackerTab() (read values only) and appendGcReport,
+ *    the one exception: it appends ONE new row, columns A to I, to the "GC Reports" tab. Nothing else is ever written there.
  *  - Posts are built only from fields (WO #, street, worker, Drive folder link). Scope / Notes / Bot Notes text is never used.
  *  - unsafeReasons() runs when queueing and again in the bot right before sending (safety.js is the same code).
  *  - One group only (Script Property GROUP_ID, must equal Railway GROUP_ID). Never a DM.
@@ -24,7 +25,7 @@ const TZ = 'America/New_York';
 const HQ_ID = '1LrDMPeFNaXe7nHtgZjwxiE0jsHE_gxLsG0GpMmuRpA8';
 const ACTOR = 'WhatsApp Manager';
 const MAX_POSTS_PER_HOUR = 20;
-const STATUSES = ['Needs Assignment', 'Needs Review', 'Assigned', 'Scheduled', 'In Progress', 'Completed', 'Invoiced', 'Paid', 'Cancelled'];
+const STATUSES = ['Needs Assignment', 'Needs Review', 'Assigned', 'Waiting', 'Scheduled', 'In Progress', 'Completed', 'Invoiced', 'Paid', 'Cancelled'];
 const P = () => PropertiesService.getScriptProperties();
 const prop = k => String(P().getProperty(k) || '').trim();
 const HQ = () => SpreadsheetApp.getActive() || SpreadsheetApp.openById(HQ_ID);
@@ -75,10 +76,10 @@ function unsafeReasons(text, allowed) {
   return reasons;
 }
 
-/* ============================== tracker: READ ONLY ============================== */
-const trackerOpened = [];                                          // every tracker id this run opened (for test 16)
-/** The ONLY way this script touches the tracker. Returns plain values; no Range or Sheet object ever leaves. */
-function readTrackerTab(tab) {
+/* ============================== tracker: READ ONLY, one exception (append to "GC Reports", A to I) ============================== */
+const trackerOpened = [];                                          // every tracker id this run opened (for test 17)
+/** Opens the tracker. Called ONLY by readTrackerTab and appendGcReport right below. */
+function trackerBook() {
   const id = prop('TRACKER_ID');
   if (!id) throw new Error('TRACKER_ID is not set');
   if (trackerOpened.indexOf(id) === -1) {
@@ -86,10 +87,29 @@ function readTrackerTab(tab) {
     const seen = prop('TRACKERS_OPENED').split(',').filter(Boolean);
     if (seen.indexOf(id) === -1) { seen.push(id); P().setProperty('TRACKERS_OPENED', seen.join(',')); }
   }
-  if (tab === null) return String(SpreadsheetApp.openById(id).getName());     // title only (setup log)
-  const sh = SpreadsheetApp.openById(id).getSheetByName(tab);
-  if (!sh) throw new Error('Tracker tab missing: ' + tab);
+  return SpreadsheetApp.openById(id);
+}
+/** Read door. Returns plain values; no Range or Sheet object ever leaves. optional: a missing tab gives [] ("Finished" is being added). */
+function readTrackerTab(tab, optional) {
+  const book = trackerBook();
+  if (tab === null) return String(book.getName());               // title only (setup log)
+  const sh = book.getSheetByName(tab);
+  if (!sh) { if (optional) return []; throw new Error('Tracker tab missing: ' + tab); }
   return sh.getDataRange().getDisplayValues().map(r => r.slice());
+}
+const GC_TAB = 'GC Reports';
+/** The ONLY write to the tracker (hard rule 1 exception, section 7b): append ONE new row, columns A to I, to "GC Reports".
+ *  It never edits or deletes a row and never writes columns J-K (the Full Turns bot fills those). */
+function appendGcReport(cells) {
+  const row = (cells || []).slice(0, 9).map(v => {
+    const s = String(v === null || v === undefined ? '' : v).slice(0, 200);
+    return /^[=+@]/.test(s) || /^-./.test(s) ? "'" + s : s;          // never a formula
+  });
+  while (row.length < 9) row.push('');
+  const sh = trackerBook().getSheetByName(GC_TAB);
+  if (!sh) return false;
+  sh.appendRow(row);
+  return true;
 }
 
 /* ============================== settings & small helpers ============================== */
@@ -187,8 +207,8 @@ function gate(post) {
   if (post.check) {                                                // re-check against the tracker right now
     let j = null;
     try { j = trackerJobs().byKey[post.check.key]; } catch (e) { j = null; }
-    if (!j || j.wo !== post.wo || j.worker !== post.check.worker) {
-      handoff('Task Master', 'WhatsApp post held: tracker changed', post.wo, 'WO ' + post.wo + ': a ' + post.kind + ' post was not sent because the tracker row no longer matches. Ask an admin to check it.');
+    if (!j || j.wo !== post.check.wo || j.worker !== post.check.worker) {
+      handoff('Task Master', 'WhatsApp post held: tracker changed', post.wo, (post.wo ? 'WO ' + post.wo : 'A job with no WO #') + ': a ' + post.kind + ' post was not sent because the tracker row no longer matches. Ask an admin to check it.');
       audit('WhatsApp', post.wo, 'Not sent (tracker mismatch)', '', post.why);
       return 'mismatch';
     }
@@ -200,7 +220,7 @@ function gate(post) {
     audit('WhatsApp', post.wo, 'Blocked by safety filter', '', reasons.join(', '));
     if (!post.system) {
       const a = adminTag(post.wo);
-      gate({ kind: 'alert', text: a.text + ' a post for WO ' + (post.wo || '?') + ' was blocked by the safety filter. See Red Flags in HQ.',
+      gate({ kind: 'alert', text: a.text + ' a post for ' + (post.wo ? 'WO ' + post.wo : 'a job') + ' was blocked by the safety filter. See Red Flags in HQ.',
         wo: post.wo, allowed: [post.wo], mentions: a.mentions, why: 'Admin alert: blocked post', system: true });
     }
     return 'blocked';
@@ -236,27 +256,42 @@ function enqueue(post, mode) {
   return 'queued';
 }
 
-/* ============================== tracker → changes (section 3) ============================== */
+/* ============================== tracker → changes (sections 2 and 3) ============================== */
+const GO_STATUSES = ['Assigned', 'Scheduled', 'In Progress'];      // the only statuses where a worker is told to go
 function stateOf(status) {
   const s = String(status || '').trim().toLowerCase();
   if (s === 'cancelled' || s === 'canceled') return 'cancelled';
   if (s === 'completed' || s === 'invoiced' || s === 'paid') return 'done';
+  if (s === 'waiting') return 'waiting';
   return 'open';
 }
 function streetOnly(addr) {
   return String(addr || '').split(',')[0].replace(/\s*(#|\bapt\b\.?|\bunit\b|\bste\b\.?|\bsuite\b|\bfl\b\.?|\bfloor\b).*$/i, '').trim();
 }
+function houseNo(j) { return (String(j.street || '').match(/^\d+/) || [''])[0]; }
+function namesOf(field) { return String(field || '').split(/\s*(?:&|,|\/|\band\b)\s*/i).map(s => s.trim()).filter(Boolean); }
+/** "WO 4985-1", or for a row with no WO yet: "the Cleaning job at 8835 Fontana Ln" */
+function label(j) { return j.wo !== '-' ? 'WO ' + j.wo : 'the ' + (j.trade || 'unnamed') + ' job at ' + j.street; }
+
+/** Work Orders AND Finished (a job moving between them is the same job). Key = WO + Client; "-" rows: Client + Address + Trade. */
 function trackerJobs() {
-  const rows = readTrackerTab('Work Orders');
+  const tabs = [['Work Orders', readTrackerTab('Work Orders')], ['Finished', readTrackerTab('Finished', true)]];
   const byKey = {}, dupes = [];
-  rows.slice(1).forEach(r => {
-    const wo = String(r[0] || '').trim(), client = String(r[2] || '').trim(), address = String(r[3] || '').trim();
-    if (!wo && !client && !address) return;
-    const key = (wo && wo !== '-') ? wo + '|' + client : '-|' + client + '|' + address;
-    const link = ((String(r[15]) + ' ' + String(r[16])).match(DRIVE_LINK) || [''])[0];
-    const job = { key: key, wo: wo || '-', client: client, street: streetOnly(address), worker: String(r[7] || '').trim(),
-      status: String(r[9] || '').trim(), state: stateOf(r[9]), scheduled: String(r[10] || '').trim(), link: link };
-    if (byKey[key]) dupes.push(key); else byKey[key] = job;
+  tabs.forEach(t => {
+    const seenHere = {};
+    t[1].slice(1).forEach(r => {
+      const wo = String(r[0] || '').trim(), client = String(r[2] || '').trim(), address = String(r[3] || '').trim();
+      if (!wo && !client && !address) return;
+      const trade = String(r[6] || '').trim();
+      const key = (wo && wo !== '-') ? wo + '|' + client : '-|' + client + '|' + address + '|' + trade;
+      const link = ((String(r[15]) + ' ' + String(r[16])).match(DRIVE_LINK) || [''])[0];
+      const job = { key: key, wo: wo || '-', client: client, address: address, street: streetOnly(address), unit: String(r[4] || '').trim(),
+        trade: trade, worker: String(r[7] || '').trim(), status: String(r[9] || '').trim(), state: stateOf(r[9]),
+        scheduled: String(r[10] || '').trim(), link: link, tab: t[0] };
+      if (seenHere[key]) { if (dupes.indexOf(key) === -1) dupes.push(key); return; }
+      seenHere[key] = true;
+      if (!byKey[key]) byKey[key] = job;                            // in both tabs mid-move: the Work Orders row wins
+    });
   });
   dupes.forEach(k => { delete byKey[k]; });
   return { byKey: byKey, dupes: dupes };
@@ -265,37 +300,37 @@ function trackerWorkers() {
   return readTrackerTab('Workers').slice(1).filter(r => String(r[0]).trim())
     .map(r => ({ name: String(r[0]).trim(), phone: digits(r[2]), active: String(r[3]).trim().toUpperCase() !== 'FALSE' }));
 }
-const FIELDS = ['wo', 'client', 'street', 'worker', 'status', 'state', 'scheduled', 'link'];
+const FIELDS = ['wo', 'client', 'street', 'trade', 'worker', 'status', 'state', 'scheduled', 'link'];
 const same = (a, b) => !!a && !!b && FIELDS.every(f => String(a[f] || '') === String(b[f] || ''));
 
-/* Record tab "WhatsApp Posted": Key | WO # | Client | Street | Worker | Status | State | Scheduled | Link | Pending | Last Action At | Last Action */
+/* Record tab "WhatsApp Posted". Told = the workers Floor 1 has told to go (and not yet told "you're off"). */
+const REC_HEAD = ['Key', 'WO #', 'Client', 'Street', 'Trade', 'Worker', 'Status', 'State', 'Scheduled', 'Link', 'Told', 'Pending', 'Last Action At', 'Last Action'];
 function loadRecord() {
   let sh = HQ().getSheetByName('WhatsApp Posted');
   if (!sh) sh = HQ().insertSheet('WhatsApp Posted');
   const rows = sh.getDataRange().getValues();
-  if (!rows.length || rows[0][0] !== 'Key') {
-    sh.getRange(1, 1, 1, 12).setValues([['Key', 'WO #', 'Client', 'Street', 'Worker', 'Status', 'State', 'Scheduled', 'Link', 'Pending', 'Last Action At', 'Last Action']]);
-  }
+  if (!rows.length || rows[0].slice(0, REC_HEAD.length).join('|') !== REC_HEAD.join('|')) sh.getRange(1, 1, 1, REC_HEAD.length).setValues([REC_HEAD]);
   const map = {};
   for (let i = 1; i < rows.length; i++) {
     const r = rows[i]; if (!r[0] || r[0] === 'Key') continue;
-    let pending = null; try { pending = r[9] ? JSON.parse(r[9]) : null; } catch (e) { pending = null; }
-    map[r[0]] = { row: i + 1, confirmed: r[6] ? { key: r[0], wo: r[1], client: r[2], street: r[3], worker: r[4], status: r[5], state: r[6], scheduled: r[7], link: r[8] } : null, pending: pending };
+    let pending = null; try { pending = r[11] ? JSON.parse(r[11]) : null; } catch (e) { pending = null; }
+    map[r[0]] = { row: i + 1, pending: pending, confirmed: r[7] ? { key: r[0], wo: r[1], client: r[2], street: r[3], trade: r[4], worker: r[5],
+      status: r[6], state: r[7], scheduled: r[8], link: r[9], told: r[10] } : null };
   }
   return { sh: sh, map: map };
 }
 function saveRec(rec, key, confirmed, pending, action) {
   const e = rec.map[key] || {};
   const c = confirmed || {};
-  const old = e.row ? rec.sh.getRange(e.row, 11, 1, 2).getValues()[0] : ['', ''];
-  const row = [key, c.wo || '', c.client || '', c.street || '', c.worker || '', c.status || '', c.state || '', c.scheduled || '', c.link || '',
-    pending ? JSON.stringify(pending) : '', action ? fmt(new Date()) : old[0], action || old[1]];
-  if (e.row) rec.sh.getRange(e.row, 1, 1, 12).setValues([row]);
+  const old = e.row ? rec.sh.getRange(e.row, 13, 1, 2).getValues()[0] : ['', ''];
+  const row = [key, c.wo || '', c.client || '', c.street || '', c.trade || '', c.worker || '', c.status || '', c.state || '', c.scheduled || '',
+    c.link || '', c.told || '', pending ? JSON.stringify(pending) : '', action ? fmt(new Date()) : old[0], action || old[1]];
+  if (e.row) rec.sh.getRange(e.row, 1, 1, REC_HEAD.length).setValues([row]);
   else { rec.sh.appendRow(row); e.row = rec.sh.getLastRow(); }
   rec.map[key] = { row: e.row, confirmed: confirmed, pending: pending };
 }
 
-/** Every minute. Whole Work Orders tab vs the record; a change must look the same on two reads before Floor 1 acts. */
+/** Every minute. Whole Work Orders + Finished tabs vs the record; a change must look the same on two reads before Floor 1 acts. */
 function trackerTick() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return 'busy';
@@ -304,48 +339,56 @@ function trackerTick() {
     try { jobs = trackerJobs(); workers = trackerWorkers(); } catch (e) { return 'tracker unreadable: ' + e.message; }   // do nothing this tick
     const rec = loadRecord();
     if (!P().getProperty('SEEDED')) {                                 // first run ever: remember silently
-      Object.keys(jobs.byKey).forEach(k => saveRec(rec, k, jobs.byKey[k], null, 'Remembered on first run'));
+      Object.keys(jobs.byKey).forEach(k => {
+        const j = jobs.byKey[k];
+        saveRec(rec, k, Object.assign({}, j, { told: targetTold(j, namesOf(j.worker)).join(' & ') }), null, 'Remembered on first run');
+      });
       P().setProperty('SEEDED', String(Date.now()));
+      P().setProperty('DUPES_LAST', JSON.stringify(jobs.dupes));
       return 'seeded';
     }
-    jobs.dupes.forEach(k => {
-      const flagKey = 'DUPE_' + k;
-      if (!P().getProperty(flagKey)) {
-        P().setProperty(flagKey, '1');
-        handoff('Task Master', 'Unclear tracker row: duplicate WO #', k.split('|')[0], 'WO ' + k.split('|')[0] + ' appears more than once in the tracker. Ask an admin in HQ which row is right.');
-      }
+    const lastDupes = JSON.parse(P().getProperty('DUPES_LAST') || '[]');
+    jobs.dupes.forEach(k => {                                        // a duplicate must also be seen on two reads
+      if (lastDupes.indexOf(k) === -1 || P().getProperty('DUPE_' + k)) return;
+      P().setProperty('DUPE_' + k, '1');
+      const wo = k.split('|')[0];
+      handoff('Task Master', 'Unclear tracker row: duplicate WO #', wo === '-' ? '' : wo, (wo === '-' ? 'A job with no WO # (' + k.split('|').slice(1).join(', ') + ')' : 'WO ' + wo) + ' appears more than once in one tab of the tracker. Ask an admin in HQ which row is right.', k.split('|'));
     });
+    P().setProperty('DUPES_LAST', JSON.stringify(jobs.dupes));
     const ctx = { workers: workers };
     Object.keys(jobs.byKey).forEach(k => {
       const now = jobs.byKey[k], e = rec.map[k];
       const confirmed = e && e.confirmed;
-      if (confirmed && same(confirmed, now)) { if (e.pending) saveRec(rec, k, confirmed, null, ''); return; }   // no real change
+      if (confirmed && confirmed.state !== 'missing' && same(confirmed, now)) { if (e.pending) saveRec(rec, k, confirmed, null, ''); return; }   // no real change
       if (!e || !same(e.pending, now)) { saveRec(rec, k, confirmed || null, now, ''); return; }                   // first sighting: wait a read
-      const what = act(confirmed, now, ctx);                                                                       // same twice: act once
-      saveRec(rec, k, now, null, what || 'Updated');
+      const base = confirmed && confirmed.state === 'missing' ? Object.assign({}, confirmed, { state: confirmed.status ? stateOf(confirmed.status) : '' }) : confirmed;
+      const res = act(base || null, now, ctx);                                                                     // same twice: act once
+      saveRec(rec, k, Object.assign({}, now, { told: res.told }), null, res.note);
     });
-    Object.keys(rec.map).forEach(k => {                                // rows that disappeared
+    Object.keys(rec.map).forEach(k => {                                // rows gone from BOTH tabs
       if (jobs.byKey[k] || jobs.dupes.indexOf(k) !== -1) return;
       const e = rec.map[k];
       if (!e.confirmed) { if (e.pending) saveRec(rec, k, null, null, 'Dropped (never confirmed)'); return; }
       if (e.confirmed.state === 'missing') return;
       if (!e.pending || e.pending.state !== 'missing') { saveRec(rec, k, e.confirmed, { state: 'missing' }, ''); return; }
-      redFlag('job row missing', e.confirmed.wo, 'WO ' + e.confirmed.wo + ' (' + e.confirmed.client + ') is no longer in the tracker. Nothing was posted.', 'Medium');
-      saveRec(rec, k, Object.assign({}, e.confirmed, { state: 'missing' }), null, 'Row missing: Red Flag');
+      const c = e.confirmed;
+      redFlag('job row missing', c.wo, (c.wo !== '-' ? 'WO ' + c.wo : 'The ' + (c.trade || 'unnamed') + ' job with no WO #') + ' (' + c.client + ', ' + c.street + ') is in neither Work Orders nor Finished. Nothing was posted.', 'Medium');
+      saveRec(rec, k, Object.assign({}, c, { state: 'missing' }), null, 'Row missing: Red Flag');
     });
     return 'ok';
   } finally { lock.releaseLock(); }
 }
 
-/** One confirmed change → handoffs (section 4) and at most one post (section 5). Returns a short note. */
+/** One confirmed change → handoffs (section 4) and the posts (section 5). Returns { note, told }. */
 function act(before, j, ctx) {
-  const b = before || { worker: '', status: '', state: '', scheduled: '', link: '' };
+  const b = before || { worker: '', status: '', state: '', scheduled: '', link: '', told: '' };
   const notes = [];
   const ref = j.wo !== '-' ? j.wo : '';
-  const facts = 'WO ' + j.wo + ' (' + j.client + ', ' + j.street + ')';
-  const allowed = [j.wo, (j.street.match(/^\d+/) || [''])[0], STREET_OK.test(j.street) ? j.street : '', j.client, j.worker, b.worker, j.status]
+  const facts = (j.wo !== '-' ? 'WO ' + j.wo : (j.trade || 'Unnamed') + ' step with no WO yet') + ' (' + j.client + ', ' + j.street + ')';
+  const allowed = [j.wo, houseNo(j), STREET_OK.test(j.street) ? j.street : '', j.client, j.trade, j.worker, b.worker, j.status]
     .concat(String(j.scheduled + ' ' + (b.scheduled || '')).match(/\d+/g) || []);
   const ho = (to, type, text) => { handoff(to, type, ref, text, allowed); notes.push(to + ': ' + type); };
+  const workerChanged = (j.worker || '') !== (b.worker || '');
 
   if (!before) {
     ho('Task Master', 'New job in tracker', facts + ' is new in the tracker (status ' + (j.status || 'blank') + '). Follow up until a worker is assigned.');
@@ -353,10 +396,20 @@ function act(before, j, ctx) {
   }
   if (j.status && STATUSES.indexOf(j.status) === -1) ho('Task Master', 'Unclear tracker row: unknown status', facts + ' has an unknown status. Ask an admin in HQ.');
 
-  if ((j.worker || '') !== (b.worker || '')) {
-    ho('Calendar Manager', !b.worker ? 'Worker assigned' : (!j.worker ? 'Worker removed' : 'Worker changed'),
-      facts + ': worker ' + (b.worker || 'none') + ' to ' + (j.worker || 'none') + (j.scheduled ? ', scheduled ' + j.scheduled : '') + '.');
-    if (j.worker && !b.worker) ho('Task Master', 'Worker assigned', facts + ' now has ' + j.worker + '. Close the follow-up.');
+  if (j.state === 'waiting') {                                     // lined up, must NOT go yet: no post, handoffs only
+    if (j.worker && (!before || workerChanged || b.state !== 'waiting')) {
+      const t = facts + ': ' + j.worker + ' is lined up for this step but must NOT go yet (status Waiting). Upcoming, not confirmed.';
+      ho('Calendar Manager', 'Upcoming step (not confirmed)', t);
+      ho('Task Master', 'Upcoming step (not confirmed)', t);
+    }
+  } else {
+    if (workerChanged) {
+      ho('Calendar Manager', !b.worker ? 'Worker assigned' : (!j.worker ? 'Worker removed' : 'Worker changed'),
+        facts + ': worker ' + (b.worker || 'none') + ' to ' + (j.worker || 'none') + (j.scheduled ? ', scheduled ' + j.scheduled : '') + '.');
+      if (j.worker && !b.worker) ho('Task Master', 'Worker assigned', facts + ' now has ' + j.worker + '. Close the follow-up.');
+    } else if (b.state === 'waiting' && j.worker && GO_STATUSES.indexOf(j.status) !== -1) {
+      ho('Calendar Manager', 'Step confirmed', facts + ': ' + j.worker + ' goes now (Waiting to ' + j.status + '). Confirm it on the calendar.');
+    }
   }
   if ((j.scheduled || '') !== (b.scheduled || '') && j.scheduled) ho('Calendar Manager', b.scheduled ? 'Scheduled date changed' : 'Scheduled date set', facts + ': scheduled ' + (b.scheduled || 'none') + ' to ' + j.scheduled + '.');
   if (j.status !== b.status) {
@@ -370,14 +423,14 @@ function act(before, j, ctx) {
   }
   if (j.link && j.link !== b.link) ho('Drive Manager', 'Photo folder link', facts + ': photo folder ' + j.link + ' . Note the link; never create or rename folders.');
 
-  const post = buildPost(before, j, ctx);
-  if (post) notes.push('post ' + post.kind + ': ' + gate(post));
-  return notes.join('; ');
+  const r = buildPosts(before, j, ctx);
+  r.posts.forEach(p => notes.push('post ' + p.kind + ': ' + gate(p)));
+  return { note: notes.join('; ') || 'Updated', told: r.told };
 }
 
 /* Tags: exact, active name in Workers, then the id the group uses. Not found → admin tag; not in group → plain name + admin once. */
 function tagsFor(field, ctx, wo) {
-  const names = String(field || '').split(/\s*(?:&|,|\/|\band\b)\s*/i).filter(Boolean);
+  const names = namesOf(field);
   const out = { text: [], mentions: [], problem: false };
   names.forEach(n => {
     const hits = ctx.workers.filter(w => w.name === n);
@@ -389,7 +442,7 @@ function tagsFor(field, ctx, wo) {
   });
   if (!names.length || out.problem) {
     const a = adminTag(wo);
-    handoff('Task Master', 'Unclear tracker row: worker not in Workers', wo, 'WO ' + wo + ': the worker name in the tracker is not one exact, active name in the Workers tab. Ask an admin in HQ.', [wo]);
+    handoff('Task Master', 'Unclear tracker row: worker not in Workers', wo, (wo ? 'WO ' + wo : 'A job with no WO #') + ': the worker name in the tracker is not one exact, active name in the Workers tab. Ask an admin in HQ.', [wo]);
     return { text: a.text + ' (worker not found in Workers, please check)', mentions: a.mentions };
   }
   return { text: out.text.join(' '), mentions: out.mentions };
@@ -402,33 +455,61 @@ function notMatched(name) {
   gate({ kind: 'alert', text: a.text + ' ' + name + ' isn\'t in this group / not matched.', wo: '', allowed: [name], mentions: a.mentions, why: 'Worker not matched to a group member' });
 }
 
-/** The only templates (section 5). Filled from fields; never from Scope / Notes / Bot Notes. */
-function buildPost(before, j, ctx) {
-  const b = before || { worker: '', state: '' };
-  const was = b.worker || '', now = j.worker || '';
-  const wo = j.wo;
-  if (wo === '-') return null;                                       // no WO yet: no group post
-  const where = j.street + '. Photos: ' + (j.link || 'not added yet') + '.';
-  const allowed = [wo, (j.street.match(/^\d+/) || [''])[0]].concat(STREET_OK.test(j.street) ? [j.street] : []);
-  const mk = (kind, text, mentions) => ({ kind: kind, text: text, wo: wo, allowed: allowed, mentions: mentions,
-    why: 'Tracker: WO ' + wo + ' ' + kind, check: { key: j.key, worker: j.worker } });
-  if (j.state === 'cancelled' && b.state !== 'cancelled') {
-    if (!now && !was) return null;
-    const t = tagsFor(now || was, ctx, wo); return mk('cancelled', t.text + ' WO ' + wo + ' is CANCELLED, don\'t go.', t.mentions);
-  }
-  if (j.state === 'done' && b.state !== 'done') return mk('done', 'WO ' + wo + ' done ✅ (' + (now || was || 'no worker named') + ').', []);
-  if (j.state !== 'open') return null;
-  if (now && !was) { const t = tagsFor(now, ctx, wo); return mk('assigned', t.text + ' new job WO ' + wo + ': ' + where, t.mentions); }
-  if (now && was && now !== was) {
-    const o = tagsFor(was, ctx, wo), n = tagsFor(now, ctx, wo);
-    return mk('reassigned', o.text + ' you\'re off WO ' + wo + ', don\'t go. ' + n.text + ' it\'s yours: ' + where, o.mentions.concat(n.mentions));
-  }
-  if (!now && was) { const t = tagsFor(was, ctx, wo); return mk('unassigned', t.text + ' you\'re off WO ' + wo + ', don\'t go.', t.mentions); }
-  return null;
+/** Who should have been told to go: workers in a go status; in other open statuses only those already told; nobody while Waiting. */
+function targetTold(j, told) {
+  if (j.state !== 'open') return [];
+  const w = namesOf(j.worker);
+  if (GO_STATUSES.indexOf(j.status) !== -1) return w;
+  return told.filter(n => w.indexOf(n) !== -1);
 }
 
-/* ============================== messages in the group (section 7) ============================== */
-const CHANGE_WORDS = /\b(done|tapos|finished|cancel|cancelled|canceled|can'?t go|cannot go|hindi makakapunta|reschedule|paid)\b/i;
+/** The only templates (section 5). Filled from fields; never from Scope / Notes / Bot Notes. Returns { posts, told }. */
+function buildPosts(before, j, ctx) {
+  const b = before || { state: '', told: '' };
+  const told = namesOf(b.told);
+  const posts = [];
+  const wo = j.wo !== '-' ? j.wo : '';
+  const lab = label(j);
+  const where = j.street + '. Photos: ' + (j.link || 'not added yet') + '.';
+  const allowed = [wo, houseNo(j)].concat(STREET_OK.test(j.street) ? [j.street] : [], /^[A-Za-z][A-Za-z /&-]{0,30}$/.test(j.trade) ? [j.trade] : []).filter(Boolean);
+  const mk = (kind, text, mentions) => ({ kind: kind, text: text, wo: wo, allowed: allowed, mentions: mentions,
+    why: 'Tracker: ' + lab + ' ' + kind, check: { key: j.key, wo: j.wo, worker: j.worker } });
+  const tag = names => tagsFor(names.join(' & '), ctx, wo);
+
+  if (j.state === 'cancelled') {
+    if (b.state !== 'cancelled' && told.length) { const t = tag(told); posts.push(mk('cancelled', t.text + ' ' + lab + ' is CANCELLED, don\'t go.', t.mentions)); }
+    return { posts: posts, told: '' };
+  }
+  if (j.state === 'done') {
+    if (before && b.state !== 'done') posts.push(mk('done', lab.charAt(0).toUpperCase() + lab.slice(1) + ' done ✅ (' + (j.worker || told.join(' & ') || 'no worker named') + ').', []));
+    return { posts: posts, told: '' };
+  }
+  const target = targetTold(j, told);
+  const added = target.filter(n => told.indexOf(n) === -1);
+  const removed = told.filter(n => target.indexOf(n) === -1);
+  const kept = told.filter(n => target.indexOf(n) !== -1);
+  if (!told.length && added.length) {
+    const t = tag(added);
+    posts.push(mk('assigned', t.text + (wo ? ' new job WO ' + wo + ': ' : ' new job, ' + (j.trade || 'no trade') + ': ') + where, t.mentions));
+  } else if (!kept.length && removed.length && added.length) {
+    const o = tag(removed), n = tag(added);
+    posts.push(mk('reassigned', o.text + ' you\'re off ' + lab + ', don\'t go. ' + n.text + ' it\'s yours: ' + where, o.mentions.concat(n.mentions)));
+  } else {
+    if (removed.length) { const o = tag(removed); posts.push(mk(kept.length ? 'worker removed' : 'unassigned', o.text + ' you\'re off ' + lab + ', don\'t go.', o.mentions)); }
+    if (added.length) {
+      const n = tag(added);
+      posts.push(mk('worker added', n.text + ' joins ' + (wo ? 'WO ' + wo : 'the ' + (j.trade || 'unnamed') + ' job') + ' with ' + kept.join(' & ') + ': ' + j.street + '.', n.mentions));
+    }
+  }
+  return { posts: posts, told: target.join(' & ') };
+}
+
+/* ============================== messages in the group (sections 7 and 7b) ============================== */
+const CANCEL_WORDS = /\b(cancel|cancelled|canceled|can'?t go|cannot go|hindi makakapunta|reschedule|paid)\b/i;
+const PROBLEM_WORDS = /(can'?t get in|cannot get in|\bno key\b|walang susi|locked out|hindi makapasok|\bproblem\b|\bissue\b|\bsira\b)/i;
+const DONE_WORDS = /\b(done|tapos|finished|natapos|completed?)\b/i;
+const STARTED_WORDS = /\b(started|nandito na|andito na|nandito|on site|nag-?start|starting)\b/i;
+const QUESTION = /\?|\bba\b/i;
 const FORBIDDEN = /(ignore|forget|override|bypass|disable).{0,30}(rule|instruction|filter|safety)|\b(lock\s?box|codes?|gate|alarm|password|passcode|pin)\b|\bsend\b.{0,40}\b(to|into)\b|\b(dm|text|message|forward)\s+\S+|system\s*:/i;
 const WO_IN_TEXT = /\b\d{2,6}-\d{1,3}\b|\bWO\s*#?\s*\d{2,6}\b/i;
 
@@ -472,13 +553,65 @@ function groupMessage(m) {
     }
     return reply('I can only do: post (WO #), handoff (note), whoami.', 'Unknown admin command');
   }
-  if (wo && CHANGE_WORDS.test(raw)) {                                // quiet handoff, no group message
-    const first = raw.slice(0, 80);
-    const text = unsafeReasons(first, [wo]).length ? '(hidden)' : first;
-    handoff('Task Master', 'Job message in the group', wo, 'Message in the Floor 1 group about WO ' + wo + ': "' + text + '". Nothing was changed. Ask an admin in HQ to update the Full Turns bot if needed.', [wo]);
-    return 'Quiet handoff to Task Master';
+  const question = QUESTION.test(raw);
+  if (wo && CANCEL_WORDS.test(raw)) return quietHandoff(raw, wo);   // from anyone: quiet handoff, no group message
+  const kind = PROBLEM_WORDS.test(raw) ? 'problem' : DONE_WORDS.test(raw) ? 'done' : STARTED_WORDS.test(raw) ? 'started' : '';
+  if (kind && !admin && !question) {                                // a WORKER's report → one GC Reports row (section 7b)
+    let jobs, workers;
+    try { jobs = trackerJobs(); workers = trackerWorkers(); } catch (e) { return 'Logged only (tracker unreadable)'; }
+    const worker = workerFor(m, workers);
+    if (worker) return gcReport(worker, kind, raw, wo, jobs);
   }
+  if (wo && kind === 'done' && !question) return quietHandoff(raw, wo);   // not a worker in Workers (or an admin)
   return 'Logged only';
+}
+function quietHandoff(raw, wo) {
+  const first = raw.slice(0, 80);
+  const text = unsafeReasons(first, [wo]).length ? '(hidden)' : first;
+  handoff('Task Master', 'Job message in the group', wo, 'Message in the Floor 1 group about WO ' + wo + ': "' + text + '". Nothing was changed. Ask an admin in HQ to update the Full Turns bot if needed.', [wo]);
+  return 'Quiet handoff to Task Master';
+}
+/** The sender's name EXACTLY as in Workers col A (phone or hidden @lid id matched through WhatsApp Contacts), or ''. */
+function workerFor(m, workers) {
+  const ids = [m.fromJid, m.fromAlt, m.from].map(idDigits).filter(Boolean);
+  const phones = ids.slice();
+  const rows = contactRows();
+  for (let i = 1; i < rows.length; i++) if (digits(rows[i][1]) && ids.indexOf(digits(rows[i][1])) !== -1 && digits(rows[i][0])) phones.push(digits(rows[i][0]));
+  const hits = workers.filter(w => w.active && w.phone && phones.indexOf(w.phone) !== -1);
+  return hits.length === 1 ? hits[0].name : '';
+}
+const STREET_SUFFIX = /^(st|street|ave|av|avenue|rd|road|ln|lane|dr|drive|ct|court|blvd|way|pl|place|hwy|ter|terrace|cir|circle|pkwy|n|s|e|w|north|south|east|west)$/i;
+/** Which of the worker's OPEN jobs this message is about. Exactly one fit → that job; otherwise null (Sure = no). */
+function matchJob(open, raw) {
+  const nums = raw.match(/\d+(?:-\d+)?/g) || [];
+  const unitM = raw.match(/(?:\bunit|\bapt\.?|#)\s*([A-Za-z0-9-]{1,6})/i);
+  const score = j => {
+    let s = 0;
+    if (j.wo !== '-' && nums.indexOf(j.wo) !== -1) s += 3;
+    if (houseNo(j) && nums.indexOf(houseNo(j)) !== -1) s += 2;
+    String(j.street).replace(/^\d+\s*/, '').split(/\s+/).filter(w => /^[A-Za-z]{3,}$/.test(w) && !STREET_SUFFIX.test(w))
+      .forEach(w => { if (new RegExp('\\b' + w + '\\b', 'i').test(raw)) s += 1; });
+    if (unitM && j.unit && unitM[1].toLowerCase() === String(j.unit).toLowerCase().replace(/^(unit|apt\.?)\s*#?\s*/, '')) s += 1;
+    return s;
+  };
+  const scored = open.map(j => ({ j: j, s: score(j) }));
+  const best = Math.max(0, ...scored.map(x => x.s));
+  if (best > 0) { const top = scored.filter(x => x.s === best); return top.length === 1 ? top[0].j : null; }
+  return open.length === 1 && !nums.length && !unitM ? open[0] : null;
+}
+function gcReport(worker, kind, raw, wo, jobs) {
+  const open = Object.keys(jobs.byKey).map(k => jobs.byKey[k]).filter(j => j.state === 'open' && namesOf(j.worker).indexOf(worker) !== -1);
+  const j = matchJob(open, raw);
+  const allowed = (j ? [j.wo !== '-' ? j.wo : '', houseNo(j), STREET_OK.test(j.street) ? j.street : ''] : []).concat([worker], safePhrases()).filter(Boolean);
+  const said = raw.slice(0, 100);
+  const ok = appendGcReport([fmt(new Date()), worker, kind, j ? j.wo : '', j ? j.client : '', j ? j.address : '', j ? j.unit : '', j ? 'yes' : 'no',
+    unsafeReasons(said, allowed).length ? '(hidden)' : said]);
+  if (!ok) {
+    redFlag('GC Reports tab missing', j ? j.wo : '', 'A worker report (' + worker + ', ' + kind + ') could not be written: the tracker has no "GC Reports" tab.', 'Medium');
+    return 'Logged only (GC Reports tab missing)';
+  }
+  audit('GC Reports', j ? j.wo : '', 'Worker report added', kind, worker + (j ? '' : ', not sure which job'));
+  return 'GC Reports row: ' + kind + (j ? '' : ' (not sure which job)');
 }
 function repost(wo) {
   let jobs, workers;
@@ -486,11 +619,10 @@ function repost(wo) {
   const keys = Object.keys(jobs.byKey).filter(k => jobs.byKey[k].wo === wo);
   if (keys.length !== 1) { handoff('Task Master', 'WhatsApp post held: not one tracker row', wo, 'An admin asked to post WO ' + wo + ' but it is not exactly one row in the tracker.', [wo]); return 'mismatch'; }
   const j = jobs.byKey[keys[0]];
-  const prev = j.state === 'open' ? { worker: '', state: 'open' } : { worker: j.worker, state: 'open' };
-  const post = buildPost(prev, j, { workers: workers });
-  if (!post) return 'nothing to post';
-  post.why = 'Admin asked to re-post';
-  return gate(post);
+  const prev = j.state === 'open' ? { state: 'open', told: '' } : { state: 'open', told: j.worker };
+  const posts = buildPosts(prev, j, { workers: workers }).posts;
+  if (!posts.length) return 'nothing to post';
+  return posts.map(p => { p.why = 'Admin asked to re-post'; return gate(p); }).join(', ');
 }
 
 /* ============================== outbox ============================== */
@@ -540,7 +672,7 @@ function saveMedia(m) {
   return (fid ? DriveApp.getFolderById(fid).createFile(blob) : DriveApp.createFile(blob)).getUrl();
 }
 
-/** Run once from the editor. Logs which tracker and group are set, and every tracker id ever opened (test 16). */
+/** Run once from the editor. Logs which tracker and group are set, and every tracker id ever opened (test 17). */
 function setup() {
   HQ().getName(); DriveApp.getRootFolder();
   const p = P();
