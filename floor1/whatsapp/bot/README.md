@@ -19,12 +19,19 @@ Links a spare WhatsApp account (like WhatsApp Web) to the Floor 1 HQ sheet.
 
 Unofficial WhatsApp client (Baileys): WhatsApp may ban the number. Keep volume low and avoid messaging strangers.
 
-## Rule 3 (from David): group only, tracker only
-- Floor 1 posts ONLY in its own WhatsApp group (named "Floor 1"; set GROUP_NAME to change). It never messages anyone one-on-one; the bot refuses one-on-one sends.
-- Posts come only from the Full Turns tracker (read only): new "Bot Log" rows + that job's "Work Orders" row. `trackerTick` runs every minute (setup() installs it).
-- Templates: Assigned "@<worker> new job WO ___: <address>, <issue>. Photos: <link>." / Reassigned "@<old> you're off WO ___, don't go. @<new> it's yours: ..." / Cancelled "@<worker> WO ___ is CANCELLED, don't go." / Done "WO ___ done ✅ (<worker>)."
-- Own record in HQ tab "WhatsApp Posted" (WO #, worker, state) so nothing posts twice. The first run only remembers current jobs; it posts nothing.
-- Workers are tagged by their name in the tracker's Workers tab (a real @mention if the tab has their number). Missing or matching two people: the admin (ADMIN_PHONE / OWNER_PHONE) is tagged instead.
-- Codes, client phones, prices and payment amounts are removed before posting ("ask an admin for the code").
-- If someone in the group says done / can't go / asks for a change: nothing changes; the admin is tagged and a Handoff goes to Task Master.
-- One message per update, 4–8 seconds apart, at most 5 a minute.
+## Safety (built as code)
+Claude may write text; code decides if it can be sent. `npm test` runs David's 8 test cases plus the other checks (17 tests).
+
+| Rule | Where it's enforced |
+|---|---|
+| Fixed post format (WO #, street only, worker, Drive folder link; never Issue/Notes) | `buildPost()` / `trackerJobs()` in Code.gs |
+| Final filter (codes, phones, emails, money, stray 4–6 digit numbers, non-Drive links) | `unsafeReasons()` in Code.gs before queueing, and the same code in `safety.js` right before the bot sends |
+| One group only, never a DM | `GROUP_ID` hard-coded in Code.gs and Railway variable `GROUP_ID`; both must match |
+| Chat/email text is data; only admins (by WhatsApp ID) can command, and only `post <WO #>` / `handoff <note>` | `ADMINS` in Code.gs, `handleGroupMessage()` |
+| WO # and worker must match the tracker row, else no post + Task Master handoff | `gate()` check |
+| Audit Log for every outgoing message, Red Flags for every blocked one | `gate()`, `markSent()` |
+| Max 20 posts an hour, then stop and tag an admin once | `gate()` |
+| Kill switch | HQ Config `WHATSAPP_POSTING` = OFF / DRY_RUN / ON (missing = DRY_RUN, anything else = OFF) |
+| Dry run first | Config starts at DRY_RUN |
+
+To go live: fill `GROUP_ID` and `ADMINS` at the top of Code.gs, set Railway `GROUP_ID` to the same group, run `setup()`, check a few days of "DRY RUN – would post" rows in Audit Log, then set `WHATSAPP_POSTING` to ON.

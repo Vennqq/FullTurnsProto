@@ -8,6 +8,10 @@
 //   PAGE_KEY     secret for the /qr link page (any random text)
 //   PAIR_PHONE   optional: spare number, digits only with country code, to link by 8-letter code instead of QR
 //   AUTH_DIR     optional: where the login is kept (default /data/auth – mount a Railway volume at /data)
+//   GROUP_ID     REQUIRED to send anything: the ONE group Floor 1 may post in (must equal GROUP_ID in Code.gs)
+//
+// Safety (code, not instructions): the bot only ever sends to GROUP_ID, never a DM, never creates groups,
+// and runs the same final filter as the Apps Script right before every send.
 
 import makeWASocket, {
   useMultiFileAuthState, DisconnectReason, downloadMediaMessage,
@@ -16,16 +20,22 @@ import makeWASocket, {
 import http from 'node:http';
 import QRCode from 'qrcode';
 import pino from 'pino';
+import { unsafeReasons } from './safety.js';
 
 const {
   SCRIPT_URL, SCRIPT_KEY, PAGE_KEY = '', PAIR_PHONE = '',
-  AUTH_DIR = '/data/auth', PORT = 8080,
+  AUTH_DIR = '/data/auth', PORT = 8080, GROUP_ID = '',
 } = process.env;
 const log = pino({ level: 'info' });
 const MAX_MEDIA = 8 * 1024 * 1024;           // 8 MB per file sent to Drive
 const OUTBOX_EVERY_MS = 60 * 1000;           // check approved messages every minute
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const toJids = list => (list || []).map(n => String(n).replace(/\D/g, '')).filter(Boolean).map(n => n + '@s.whatsapp.net');
+function mentionsMe(msg) {
+  const me = String(sock?.user?.id || '').split(':')[0].split('@')[0];
+  const lid = String(sock?.user?.lid || '').split(':')[0].split('@')[0];
+  const ctx = Object.values(msg.message || {}).find(v => v && v.contextInfo)?.contextInfo;
+  return (ctx?.mentionedJid || []).some(j => { const d = String(j).split(':')[0].split('@')[0]; return d && (d === me || d === lid); });
+}
 
 let sock = null;
 let lastQr = '';
@@ -99,6 +109,7 @@ async function onMessage(msg) {
     mime: d.mime || '',
     fileName: d.fileName || '',
     time: Number(msg.messageTimestamp) * 1000 || Date.now(),
+    mentionsMe: mentionsMe(msg),
   };
 
   if (['image', 'video', 'document', 'audio'].includes(d.type)) {
@@ -113,40 +124,40 @@ async function onMessage(msg) {
   try { ans = await script('incoming', payload); }
   catch (e) { log.error({ err: e.message }, 'sheet logging failed'); return; }
 
-  // Rule 3: only ever answer inside a group (Floor 1's own group), never one-on-one.
-  if (ans && ans.reply && isJidGroup(chat)) {
-    await sock.sendPresenceUpdate('composing', chat).catch(() => {});
-    await sleep(1200 + Math.random() * 1500);
-    await sock.sendMessage(chat, { text: ans.reply, mentions: toJids(ans.mentions) }, { quoted: msg }).catch(e => log.error(e, 'reply failed'));
-  }
+  // Nothing is ever sent from here. Replies are queued by the Apps Script (after its safety gate)
+  // and go out through sendOutbox(), which only sends to GROUP_ID.
+  if (ans && ans.queued > 0) setTimeout(() => sendOutbox().catch(e => log.error(e, 'outbox')), 2000);
 }
 
-/* ---------------- approved outbox ---------------- */
+/* ---------------- outbox: one group only, filtered again right before sending ---------------- */
+let sending = false;
 async function sendOutbox() {
-  if (status !== 'connected') return;
-  let rows;
-  try { rows = (await script('outbox')).rows || []; } catch (e) { log.error({ err: e.message }, 'outbox read failed'); return; }
-  for (const r of rows) {
-    const result = { row: r.row, ok: false, id: '', error: '' };
-    try {
-      const to = String(r.to || '').trim();
-      if (/^newgroup:/i.test(to)) {
-        // To = "newgroup: <Group name>: 15551234567, 15557654321"
-        const [, name, list] = to.match(/^newgroup:\s*([^:]+):\s*(.+)$/i) || [];
-        if (!name || !list) throw new Error('Use: newgroup: <name>: <number>, <number>');
-        const people = list.split(/[,\s]+/).filter(Boolean).map(n => n.replace(/\D/g, '') + '@s.whatsapp.net');
-        const g = await sock.groupCreate(name.trim(), people);
-        if (r.text) await sock.sendMessage(g.id, { text: r.text });
-        result.ok = true; result.id = g.id;
-      } else {
-        if (!to.endsWith('@g.us')) throw new Error('One-on-one messages are turned off (group only)');
-        const sent = await sock.sendMessage(to, { text: r.text, mentions: toJids(r.mentions) });
+  if (status !== 'connected' || sending) return;
+  if (!GROUP_ID || !GROUP_ID.endsWith('@g.us')) { log.warn('GROUP_ID not set: nothing will be sent'); return; }
+  sending = true;
+  try {
+    let ans;
+    try { ans = await script('outbox'); } catch (e) { log.error({ err: e.message }, 'outbox read failed'); return; }
+    if (ans.group && ans.group !== GROUP_ID) { log.error('GROUP_ID in Railway and Code.gs differ: sending nothing'); return; }
+    for (const r of ans.rows || []) {
+      const result = { row: r.row, ok: false, id: '', error: '' };
+      try {
+        if (r.to !== GROUP_ID) throw new Error('Blocked: not the Floor 1 group');
+        const reasons = unsafeReasons(r.text, r.allowed);
+        if (reasons.length) throw new Error('Blocked by safety filter: ' + reasons.join(', '));
+        // mentions are swapped in only after the filter (a real @tag needs the worker's number)
+        let text = r.text; const jids = [];
+        for (const m of r.mentions || []) {
+          const d = String(m.phone || '').replace(/\D/g, '');
+          if (d && m.name && text.includes('@' + m.name)) { text = text.split('@' + m.name).join('@' + d); jids.push(d + '@s.whatsapp.net'); }
+        }
+        const sent = await sock.sendMessage(GROUP_ID, { text, mentions: jids });
         result.ok = true; result.id = sent?.key?.id || '';
-      }
-    } catch (e) { result.error = e.message; }
-    await script('sent', result).catch(e => log.error({ err: e.message }, 'could not mark sent'));
-    await sleep(4000 + Math.random() * 4000);   // one message per update, a few seconds apart
-  }
+      } catch (e) { result.error = e.message; }
+      await script('sent', result).catch(e => log.error({ err: e.message }, 'could not mark sent'));
+      await sleep(4000 + Math.random() * 4000);   // one message per update, a few seconds apart
+    }
+  } finally { sending = false; }
 }
 
 /* ---------------- connection ---------------- */
