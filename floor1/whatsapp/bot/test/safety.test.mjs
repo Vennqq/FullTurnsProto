@@ -1,4 +1,4 @@
-// David's 23 test cases (section 9 of the full instructions) + the other code checks.
+// David's 27 test cases (section 9 of the full instructions) + the other code checks.
 // Runs against a FAKE copy of the tracker. Run: npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -284,20 +284,24 @@ test('Code.gs and safety.js have the identical filter', () => {
   assert.ok(botFilter('lockbox 4521', []).length > 0);
 });
 
-test('The tracker is read only except ONE door that appends 9 cells (A to I) to "GC Reports"; no other write happened in any test', () => {
+test('The tracker is read only except ONE door that appends 9 cells (A to I) to "GC Reports" or "Job Suggestions"; no other write happened in any test', () => {
   const src = fs.readFileSync(CODE_PATH, 'utf8');
   const door = src.slice(src.indexOf('function trackerBook'), src.indexOf('/* ============================== settings'));
-  const read = door.slice(door.indexOf('function readTrackerTab'), door.indexOf('const GC_TAB'));
-  const append = door.slice(door.indexOf('function appendGcReport'));
+  const read = door.slice(door.indexOf('function readTrackerTab'), door.indexOf('const APPEND_TABS'));
+  const append = door.slice(door.indexOf('function appendTrackerRow'));
   const WRITE = /\.(set|append|insert|delete|clear|sort|copyTo|moveTo|protect|hide|getRange|duplicate|rename)\w*\(/;
   assert.ok(!WRITE.test(read.replace('getDataRange().getDisplayValues()', '')));
   assert.ok(!WRITE.test(door.slice(0, door.indexOf('function readTrackerTab')).replace(/P\(\)\.setProperty/g, '')));
-  assert.ok(!WRITE.test(append.replace('sh.appendRow(row)', '')), 'appendGcReport may only appendRow');
+  assert.ok(!WRITE.test(append.replace('sh.appendRow(row)', '')), 'appendTrackerRow may only appendRow');
   assert.ok(append.includes('.slice(0, 9)') && append.includes('while (row.length < 9)'));
-  assert.ok(door.includes("const GC_TAB = 'GC Reports';") && append.includes('getSheetByName(GC_TAB)'));
+  assert.ok(door.includes("const APPEND_TABS = ['GC Reports', 'Job Suggestions'];") && append.includes('APPEND_TABS.indexOf(tab) === -1) throw'));
   assert.equal((src.match(/openById\(/g) || []).length, 2);          // HQ, and once inside trackerBook
-  assert.equal((src.match(/trackerBook\(/g) || []).length, 3);       // defined, used by readTrackerTab and appendGcReport only
-  assert.equal((src.match(/appendGcReport\(/g) || []).length, 2);    // defined, used by gcReport only
+  assert.equal((src.match(/trackerBook\(/g) || []).length, 3);       // defined, used by readTrackerTab and appendTrackerRow only
+  assert.deepEqual(src.match(/appendTrackerRow\([^,)]*/g), ['appendTrackerRow(tab', "appendTrackerRow('GC Reports'", "appendTrackerRow('Job Suggestions'"]);
+  const env = makeEnv(); all.push(env);
+  assert.throws(() => env.api.appendTrackerRow('Work Orders', ['x']), /may not write/);
+  assert.throws(() => env.api.appendTrackerRow('Finished', ['x']), /may not write/);
+  assert.equal((src.match(/openById\(/g) || []).length, 2);          // HQ, and once inside trackerBook
   assert.equal(src.indexOf('TRACKER_ID ='), -1);                     // no hard-coded tracker id
   assert.ok(!src.includes(REAL_TRACKER));
 });
@@ -367,7 +371,7 @@ test('20. Two "-" rows on one address with different Trade → two jobs, no "cha
   assert.equal(ho(env, 'Task Master', 'Unclear tracker row: duplicate WO #').length, 0);
 });
 
-test('Second worker joins / one worker removed → the two new templates, nothing for the one who stays', () => {
+test('27. "Luis" → "Luis & Bryan" → "@Bryan joins WO ___ with Luis" (no "you\'re off" for Luis); back to "Luis" → "@Bryan you\'re off"', () => {
   const env = fresh();
   const i = withJob(env, { worker: 'Luis', status: 'Assigned' });
   const p = env.posts().length;
@@ -422,6 +426,67 @@ test('23. "done na ba?" (a question) or an admin saying done → no GC Reports r
   env.say(WORKER, 'done na ako');                          // not in the Workers tab: nothing
   assert.equal(env.gcRows().length, 0);
   assert.equal(env.posts().length, p);
+});
+
+/* ---------- Job Suggestions (section 7c): the Email Manager queues rows in HQ; code checks them and appends A-I ---------- */
+const daysAgo = n => { const d = new Date(Date.now() - n * 86400000); return d.toISOString().slice(0, 10); };
+
+test('24. "These two units are ready to be cleaned: 36 Serpens Ct, 8849 Fontana Ln. Code 4646." → TWO Job Suggestions rows (Cleaning), F without the code, nothing in Work Orders', () => {
+  const env = fresh();
+  const before = env.snapshot();
+  const scope = 'Unit ready to be cleaned. Code 4646.';
+  env.queue({ client: 'Mount Washington Group', address: '36 Serpens Ct', trade: 'Cleaning', scope, from: 'Nechami', sender: 'nechami@themtwashingtongroup.com' });
+  env.queue({ client: 'Mount Washington Group', address: '8849 Fontana Ln', trade: 'Cleaning', scope, from: 'Nechami', sender: 'nechami@themtwashingtongroup.com' });
+  env.tick();
+  const rows = plain(env.suggestions());
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows.map(r => r.slice(1, 9)), [
+    ['Mount Washington Group', '36 Serpens Ct', '', 'Cleaning', 'Unit ready to be cleaned.', 'https://mail.google.com/mail/u/0/#inbox/abc123', 'Nechami', 'yes'],
+    ['Mount Washington Group', '8849 Fontana Ln', '', 'Cleaning', 'Unit ready to be cleaned.', 'https://mail.google.com/mail/u/0/#inbox/abc123', 'Nechami', 'yes']]);
+  assert.ok(rows.every(r => r.length === 9 && !r.join(' ').includes('4646')));       // A-I only, no code
+  assert.equal(env.snapshot(), before);                                               // Work Orders / Finished untouched
+  assert.equal(env.posts().length, 0); assert.equal(env.handoffs().length, 0);        // no group post, no handoff
+  assert.deepEqual(env.queueRows().map(r => r[11]), ['Sent', 'Sent']);
+  env.tick(); env.tick();
+  assert.equal(env.suggestions().length, 2);                                          // never twice
+  // backstops if the Email Manager gets it wrong: two addresses in one row, no address, phone / email / tenant contact in scope
+  env.queue({ client: 'X', address: '36 Serpens Ct, 8849 Fontana Ln', trade: 'Cleaning' });
+  env.queue({ client: 'X', address: 'the usual building', trade: 'Cleaning' });
+  env.queue({ client: 'X', address: '10 Elm St', trade: 'Paint/Punch', scope: 'Paint bedroom; tenant cell 443-555-0199; email bob@x.com', link: 'https://evil.example/x', unit: '=HYPERLINK("x")' });
+  env.tick();
+  assert.equal(env.suggestions().length, 3);
+  const last = plain(env.suggestions()[2]);
+  assert.deepEqual(last.slice(2, 7), ['10 Elm St', '', 'Paint/Punch', 'Paint bedroom', '']);
+  assert.deepEqual(env.queueRows().slice(2).map(r => r[11]), ['Blocked', 'Blocked', 'Sent']);
+  assert.equal(ho(env, 'Task Master', 'Job request by email: no street address').length, 1);
+});
+
+test('25. AppFolio email → no row (thank-you / scheduling replies are not queued by the Email Manager; code also needs a street address)', () => {
+  const env = fresh();
+  env.queue({ client: 'Better MGMT', address: '1808 Walbrook Ave', trade: 'Paint/Punch', sender: 'donotreply@bettermgmtllc.appfolio.com' });
+  env.queue({ client: 'Better MGMT', address: '1808 Walbrook Ave', trade: 'Paint/Punch', sender: 'x@appfolio.us' });
+  env.queue({ client: 'Better MGMT', address: '', trade: '', scope: 'Thanks!', sender: 'a@bettermgmtllc.com' });   // if one slipped through
+  env.tick();
+  assert.equal(env.suggestions().length, 0);
+  assert.deepEqual(env.queueRows().map(r => r[11]), ['Skipped', 'Skipped', 'Blocked']);
+});
+
+test('26. Email for an address + trade already in Work Orders (or finished in the last 30 days) → no row', () => {
+  const env = fresh();
+  env.addRow({ wo: '-', client: 'Better MGMT', address: '8849 Fontana Ln, Baltimore MD 21234', trade: 'Cleaning', status: 'Needs Assignment' });
+  env.finished().push(['4990-1', '', 'Better MGMT', '12 Oak St', '', '', 'Paint/Punch', 'Luis', '', 'Completed', '', daysAgo(5), '', '', '', '', '']);
+  env.finished().push(['4991-1', '', 'Better MGMT', '14 Oak St', '', '', 'Paint/Punch', 'Luis', '', 'Paid', '', daysAgo(60), '', '', '', '', '']);
+  env.settle();
+  env.queue({ client: 'Better MGMT', address: '8849 Fontana Ln', trade: 'Cleaning' });          // open in Work Orders
+  env.queue({ client: 'better mgmt', address: '12 Oak St.', trade: 'Paint/Punch' });             // finished 5 days ago
+  env.queue({ client: 'Better MGMT', address: '14 Oak St', trade: 'Paint/Punch' });              // finished 60 days ago → new
+  env.queue({ client: 'Better MGMT', address: '8849 Fontana Ln', trade: 'Paint/Punch' });        // same unit, other trade → new
+  env.tick();
+  assert.deepEqual(env.queueRows().map(r => r[11]), ['Skipped', 'Skipped', 'Sent', 'Sent']);
+  assert.deepEqual(env.suggestions().map(r => r[2] + ' / ' + r[4]), ['14 Oak St / Paint/Punch', '8849 Fontana Ln / Paint/Punch']);
+  env.queue({ client: 'Better MGMT', address: '14 Oak St', trade: 'Paint/Punch', time: new Date().toISOString() });   // the same email read again
+  env.tick();
+  assert.equal(env.queueRows()[4][11], 'Skipped');
 });
 
 test('17. After the whole test: the TEST COPY is the only tracker that was opened', () => {

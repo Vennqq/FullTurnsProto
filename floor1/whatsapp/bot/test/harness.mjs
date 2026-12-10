@@ -54,6 +54,7 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
     'WhatsApp Inbox': [['Received At', 'From', 'Name', 'Message ID', 'Type', 'Text', 'Chat', 'Result', 'Status', 'Handled By', 'Notes']],
     'WhatsApp Outbox': [['Msg ID', 'Created At', 'To', 'To Name', 'Text', 'Reference', 'Created By', 'Approval', 'Status', 'Sent At', 'WA Id', 'Error', 'Extra']],
     'WhatsApp Contacts': [['Phone', 'LID', 'Name', 'Role', 'Last Seen', 'Notes']],
+    'Job Suggestions Queue': [['Time', 'Client', 'Property Address', 'Unit', 'Trade', 'Scope', 'Email link', 'From', 'Sure', 'Sender email', 'Gmail thread id', 'Status', 'Result']],
   });
   const WO_HEAD = ['WO #', 'Date Received', 'Client', 'Property Address', 'Unit', 'Scope of Work', 'Trade', 'Assigned Worker', 'Assigned By', 'Status', 'Scheduled Date', 'Completed Date', 'Posted to WhatsApp', 'Invoice #', 'Email', 'Notes', 'Bot Notes'];
   const tr = new Book({
@@ -61,12 +62,13 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
     'Workers': [['Worker', 'Trade', 'WhatsApp / Phone', 'Active'], ...(workers || [['Luis', 'Paint', '14105550101', 'TRUE'], ['Bryan', 'Paint', '14105550102', 'TRUE'], ['Joseffa', 'Cleaning', '14105550103', 'TRUE'], ['Old Guy', 'Paint', '', 'FALSE']])],
     'Bot Log': [['Time', 'Source', 'WO #', 'Client', 'What happened', 'Details']],
     'GC Reports': [['Time', 'Worker', 'Report', 'WO #', 'Client', 'Property Address', 'Unit', 'Sure', 'Said', 'Bot status', 'Bot time']],
+    'Job Suggestions': [['Time', 'Client', 'Property Address', 'Unit', 'Trade', 'Scope', 'Email link', 'From', 'Sure', 'Bot status', 'Bot time']],
   });
   if (finished) tr.tabs['Finished'] = new Sheet('Finished', [WO_HEAD]);
   const opened = [], trackerWrites = [];
   for (const sh of Object.values(tr.tabs)) {                     // trap: any write to the tracker is recorded...
-    const real = sh.appendRow.bind(sh);                          // ...except appending ONE 9-cell row (A to I) to GC Reports
-    sh.appendRow = r => (sh.name === 'GC Reports' && r.length === 9 && r.every(v => typeof v === 'string')) ? real(r) : trackerWrites.push(sh.name + ': appendRow');
+    const real = sh.appendRow.bind(sh);                          // ...except appending ONE 9-cell row (A to I) to GC Reports / Job Suggestions
+    sh.appendRow = r => ((sh.name === 'GC Reports' || sh.name === 'Job Suggestions') && r.length === 9 && r.every(v => typeof v === 'string')) ? real(r) : trackerWrites.push(sh.name + ': appendRow');
     const gr = sh.getRange.bind(sh);
     sh.getRange = (...a) => { const r = gr(...a); return { ...r, setValues: () => trackerWrites.push(sh.name + ': setValues'), setValue: () => trackerWrites.push(sh.name + ': setValue') }; };
   }
@@ -90,9 +92,9 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
   };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(CODE_PATH, 'utf8') +
-    '\n;globalThis.__api = { incoming, outbox, trackerTick, gate, unsafeReasons, postingMode, syncMembers, streetOnly };', ctx);
+    '\n;globalThis.__api = { incoming, outbox, trackerTick, gate, unsafeReasons, postingMode, syncMembers, streetOnly, appendTrackerRow };', ctx);
   const api = ctx.__api;
-  const cols = { wo: 0, client: 2, address: 3, unit: 4, scope: 5, trade: 6, worker: 7, status: 9, scheduled: 10, notes: 15, botNotes: 16 };
+  const cols = { wo: 0, client: 2, address: 3, unit: 4, scope: 5, trade: 6, worker: 7, status: 9, scheduled: 10, completed: 11, notes: 15, botNotes: 16 };
   const wo = tr.getSheetByName('Work Orders').rows;
   const fin = () => tr.getSheetByName('Finished').rows;
   let n = 0;
@@ -114,7 +116,12 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
     copyToFinished: i => { fin().push(wo[i].slice()); return fin().length - 1; },
     finished: fin,
     gcRows: () => tr.getSheetByName('GC Reports').rows.slice(1),
-    snapshot: () => JSON.stringify(Object.fromEntries(Object.entries(tr.tabs).filter(([k]) => k !== 'GC Reports').map(([k, v]) => [k, v.rows]))),
+    suggestions: () => tr.getSheetByName('Job Suggestions').rows.slice(1),
+    queueRows: () => hq.getSheetByName('Job Suggestions Queue').rows.slice(1),
+    /** what the Email Manager writes into HQ "Job Suggestions Queue" */
+    queue: f => hq.getSheetByName('Job Suggestions Queue').rows.push([f.time || '2026-12-10 10:00', f.client || '', f.address || '', f.unit || '', f.trade || '', f.scope || '',
+      f.link || 'https://mail.google.com/mail/u/0/#inbox/abc123', f.from || '', f.sure || 'yes', f.sender || '', f.thread || 't1', 'New', '']),
+    snapshot: () => JSON.stringify(Object.fromEntries(Object.entries(tr.tabs).filter(([k]) => k !== 'GC Reports' && k !== 'Job Suggestions').map(([k, v]) => [k, v.rows]))),
     tick: () => api.trackerTick(),
     settle: () => { api.trackerTick(); return api.trackerTick(); },     // a change must be seen on two reads
     setMode: m => { const c = hq.getSheetByName('Config').rows; const r = c.find(x => x[0] === 'WHATSAPP_POSTING'); if (r) r[1] = m; else c.push(['WHATSAPP_POSTING', m]); },

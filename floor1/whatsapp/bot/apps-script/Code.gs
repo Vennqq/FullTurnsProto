@@ -1,12 +1,12 @@
 /**
  * Floor 1 WhatsApp Manager — sheet side (Google Apps Script, free)
  * Lives inside the "00 Floor 1 HQ" sheet (Extensions > Apps Script), deployed as a Web app.
- * Follows "FLOOR 1 ↔ FULL TURNS BOT: FULL INSTRUCTIONS" (Dec 11, 2026, with the Dec 11 update: Waiting, Finished, GC Reports). If this code and that document disagree,
+ * Follows "FLOOR 1 ↔ FULL TURNS BOT: FULL INSTRUCTIONS" (Dec 11, 2026, with the Dec 11 update: Waiting, Finished, GC Reports, Job Suggestions). If this code and that document disagree,
  * the document wins: tell Adrian.
  *
  * SAFETY IS CODE:
- *  - The tracker is opened ONLY through trackerBook, used by readTrackerTab() (read values only) and appendGcReport,
- *    the one exception: it appends ONE new row, columns A to I, to the "GC Reports" tab. Nothing else is ever written there.
+ *  - The tracker is opened ONLY through trackerBook, used by readTrackerTab() (read values only) and appendTrackerRow,
+ *    the two exceptions: it appends ONE new row, columns A to I, to "GC Reports" or "Job Suggestions". Nothing else is ever written there.
  *  - Posts are built only from fields (WO #, street, worker, Drive folder link). Scope / Notes / Bot Notes text is never used.
  *  - unsafeReasons() runs when queueing and again in the bot right before sending (safety.js is the same code).
  *  - One group only (Script Property GROUP_ID, must equal Railway GROUP_ID). Never a DM.
@@ -78,7 +78,7 @@ function unsafeReasons(text, allowed) {
 
 /* ============================== tracker: READ ONLY, one exception (append to "GC Reports", A to I) ============================== */
 const trackerOpened = [];                                          // every tracker id this run opened (for test 17)
-/** Opens the tracker. Called ONLY by readTrackerTab and appendGcReport right below. */
+/** Opens the tracker. Called ONLY by readTrackerTab and appendTrackerRow right below. */
 function trackerBook() {
   const id = prop('TRACKER_ID');
   if (!id) throw new Error('TRACKER_ID is not set');
@@ -97,16 +97,18 @@ function readTrackerTab(tab, optional) {
   if (!sh) { if (optional) return []; throw new Error('Tracker tab missing: ' + tab); }
   return sh.getDataRange().getDisplayValues().map(r => r.slice());
 }
-const GC_TAB = 'GC Reports';
-/** The ONLY write to the tracker (hard rule 1 exception, section 7b): append ONE new row, columns A to I, to "GC Reports".
- *  It never edits or deletes a row and never writes columns J-K (the Full Turns bot fills those). */
-function appendGcReport(cells) {
+const APPEND_TABS = ['GC Reports', 'Job Suggestions'];
+/** The ONLY write to the tracker (hard rule 1, two exceptions: sections 7b and 7c): append ONE new row, columns A to I,
+ *  to "GC Reports" or "Job Suggestions". It never edits or deletes a row, never writes columns J-K (the Full Turns bot
+ *  fills those) and can never touch Work Orders, Finished or any other tab. */
+function appendTrackerRow(tab, cells) {
+  if (APPEND_TABS.indexOf(tab) === -1) throw new Error('Floor 1 may not write the tracker tab: ' + tab);
   const row = (cells || []).slice(0, 9).map(v => {
-    const s = String(v === null || v === undefined ? '' : v).slice(0, 200);
+    const s = String(v === null || v === undefined ? '' : v).slice(0, 300);
     return /^[=+@]/.test(s) || /^-./.test(s) ? "'" + s : s;          // never a formula
   });
   while (row.length < 9) row.push('');
-  const sh = trackerBook().getSheetByName(GC_TAB);
+  const sh = trackerBook().getSheetByName(tab);
   if (!sh) return false;
   sh.appendRow(row);
   return true;
@@ -287,7 +289,7 @@ function trackerJobs() {
       const link = ((String(r[15]) + ' ' + String(r[16])).match(DRIVE_LINK) || [''])[0];
       const job = { key: key, wo: wo || '-', client: client, address: address, street: streetOnly(address), unit: String(r[4] || '').trim(),
         trade: trade, worker: String(r[7] || '').trim(), status: String(r[9] || '').trim(), state: stateOf(r[9]),
-        scheduled: String(r[10] || '').trim(), link: link, tab: t[0] };
+        scheduled: String(r[10] || '').trim(), completed: String(r[11] || '').trim(), link: link, tab: t[0] };
       if (seenHere[key]) { if (dupes.indexOf(key) === -1) dupes.push(key); return; }
       seenHere[key] = true;
       if (!byKey[key]) byKey[key] = job;                            // in both tabs mid-move: the Work Orders row wins
@@ -345,6 +347,7 @@ function trackerTick() {
       });
       P().setProperty('SEEDED', String(Date.now()));
       P().setProperty('DUPES_LAST', JSON.stringify(jobs.dupes));
+      suggestTick(jobs);
       return 'seeded';
     }
     const lastDupes = JSON.parse(P().getProperty('DUPES_LAST') || '[]');
@@ -375,6 +378,7 @@ function trackerTick() {
       redFlag('job row missing', c.wo, (c.wo !== '-' ? 'WO ' + c.wo : 'The ' + (c.trade || 'unnamed') + ' job with no WO #') + ' (' + c.client + ', ' + c.street + ') is in neither Work Orders nor Finished. Nothing was posted.', 'Medium');
       saveRec(rec, k, Object.assign({}, c, { state: 'missing' }), null, 'Row missing: Red Flag');
     });
+    suggestTick(jobs);
     return 'ok';
   } finally { lock.releaseLock(); }
 }
@@ -604,7 +608,7 @@ function gcReport(worker, kind, raw, wo, jobs) {
   const j = matchJob(open, raw);
   const allowed = (j ? [j.wo !== '-' ? j.wo : '', houseNo(j), STREET_OK.test(j.street) ? j.street : ''] : []).concat([worker], safePhrases()).filter(Boolean);
   const said = raw.slice(0, 100);
-  const ok = appendGcReport([fmt(new Date()), worker, kind, j ? j.wo : '', j ? j.client : '', j ? j.address : '', j ? j.unit : '', j ? 'yes' : 'no',
+  const ok = appendTrackerRow('GC Reports', [fmt(new Date()), worker, kind, j ? j.wo : '', j ? j.client : '', j ? j.address : '', j ? j.unit : '', j ? 'yes' : 'no',
     unsafeReasons(said, allowed).length ? '(hidden)' : said]);
   if (!ok) {
     redFlag('GC Reports tab missing', j ? j.wo : '', 'A worker report (' + worker + ', ' + kind + ') could not be written: the tracker has no "GC Reports" tab.', 'Medium');
@@ -623,6 +627,76 @@ function repost(wo) {
   const posts = buildPosts(prev, j, { workers: workers }).posts;
   if (!posts.length) return 'nothing to post';
   return posts.map(p => { p.why = 'Admin asked to re-post'; return gate(p); }).join(', ');
+}
+
+/* ============================== Job Suggestions (section 7c) ==============================
+ * The Email Manager (Claude) never touches the tracker. It writes suggested jobs into the HQ tab
+ * "Job Suggestions Queue": A Time | B Client | C Property Address | D Unit | E Trade | F Scope | G Email link | H From |
+ * I Sure | J Sender email | K Gmail thread id | L Status | M Result.
+ * This code checks every row and copies it to the tracker's "Job Suggestions" tab (A to I only) through appendTrackerRow. */
+const TRADES = ['Paint/Punch', 'Cleaning', 'Flooring', 'Refinish', 'Other'];
+const QUEUE_HEAD = ['Time', 'Client', 'Property Address', 'Unit', 'Trade', 'Scope', 'Email link', 'From', 'Sure', 'Sender email', 'Gmail thread id', 'Status', 'Result'];
+const normStreet = a => streetOnly(a).toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+const normUnit = u => String(u || '').toLowerCase().replace(/^(unit|apt\.?|apartment|#)\s*#?\s*/, '').trim();
+function sameJob(a, b) {                                          // client + street (+ unit) + trade
+  if (String(a.client).trim().toLowerCase() !== String(b.client).trim().toLowerCase()) return false;
+  if (normStreet(a.address) !== normStreet(b.address)) return false;
+  if (normUnit(a.unit) && normUnit(b.unit) && normUnit(a.unit) !== normUnit(b.unit)) return false;
+  return !a.trade || !b.trade || String(a.trade).toLowerCase() === String(b.trade).toLowerCase();
+}
+function recentOrOpen(j) {                                        // open (incl. Waiting), or finished in the last 30 days
+  if (j.state === 'open' || j.state === 'waiting') return true;
+  if (j.state !== 'done') return false;
+  const d = new Date(j.completed);
+  return isNaN(d.getTime()) || Date.now() - d.getTime() < 30 * 86400000;     // no readable date: treat as recent
+}
+/** Keeps only the sentences of a scope line that pass the safety filter. */
+function cleanScope(scope, allowed) {
+  const parts = String(scope || '').replace(/\s+/g, ' ').split(/(?<=[.;!])\s+|;\s*/).map(x => x.trim()).filter(Boolean);
+  const kept = parts.filter(x => !unsafeReasons(x, allowed).length);
+  return { text: kept.join(' ').slice(0, 200), removed: parts.length - kept.length };
+}
+function suggestTick(jobs) {
+  const sh = HQ().getSheetByName('Job Suggestions Queue');
+  if (!sh) return 'no queue';
+  const rows = sh.getDataRange().getValues();
+  if (!rows.length || String(rows[0][0]) !== 'Time') { sh.getRange(1, 1, 1, QUEUE_HEAD.length).setValues([QUEUE_HEAD]); return 'header'; }
+  const all = Object.keys(jobs.byKey).map(k => jobs.byKey[k]);
+  let done = 0;
+  for (let i = 1; i < rows.length && done < 20; i++) {
+    const r = rows[i];
+    const status = String(r[11] || '').trim();
+    if (status && status !== 'New') continue;
+    if (!String(r[2] || '').trim() && !String(r[1] || '').trim()) continue;
+    done++;
+    const set = (st, why) => { sh.getRange(i + 1, 12, 1, 2).setValues([[st, why]]); audit('Job Suggestion', String(r[2]).slice(0, 60), st, '', why); return st; };
+    const s = { client: String(r[1] || '').replace(/[^A-Za-z0-9 &.,'()-]/g, '').trim().slice(0, 80), address: String(r[2] || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+      unit: /^[A-Za-z0-9 -]{1,10}$/.test(String(r[3] || '').trim()) ? String(r[3]).trim() : '',
+      trade: TRADES.indexOf(String(r[4] || '').trim()) !== -1 ? String(r[4]).trim() : '' };
+    const sender = String(r[9] || '').toLowerCase();
+    if (/@([a-z0-9-]+\.)*appfolio\.(com|us)\b/.test(sender) || /appfolio/i.test(String(r[1]))) { set('Skipped', 'AppFolio email: the Full Turns bot owns it'); continue; }
+    const street = streetOnly(s.address);
+    if (!/^\d{1,6}[A-Za-z]?\s+[A-Za-z]/.test(street)) {
+      handoff('Task Master', 'Job request by email: no street address', '', 'A client email asked for work but has no street address (' + (s.client || 'client unknown') + '). Ask an admin in HQ.', [s.client]);
+      set('Blocked', 'No street address: sent to Task Master'); continue;
+    }
+    if ((s.address.match(/\b\d{1,6}[A-Za-z]?\s+[A-Za-z]{2,}/g) || []).length > 1) {
+      handoff('Task Master', 'Job suggestion with two addresses', '', 'A Job Suggestions Queue row has two addresses in one row (' + (s.client || 'client unknown') + '). It must be one row per address.', [s.client]);
+      set('Blocked', 'Two addresses in one row'); continue;
+    }
+    if (all.some(j => recentOrOpen(j) && sameJob(s, j))) { set('Skipped', 'Already in the tracker'); continue; }
+    const earlier = rows.slice(1, i).some(x => String(x[11]) === 'Sent' && sameJob(s, { client: x[1], address: x[2], unit: x[3], trade: x[4] })
+      && Date.now() - new Date(x[0]).getTime() < 30 * 86400000);
+    if (earlier) { set('Skipped', 'Already suggested'); continue; }
+    const scope = cleanScope(r[5], [houseNo({ street: street }), STREET_OK.test(street) ? street : '', s.unit].filter(Boolean).concat(safePhrases()));
+    const link = /^https:\/\/mail\.google\.com\/[^\s"'<>]{1,300}$/.test(String(r[6] || '').trim()) ? String(r[6]).trim() : '';
+    const from = (String(r[7] || '').trim().match(/^[A-Za-z][A-Za-z'-]{0,29}/) || [''])[0];
+    const sure = String(r[8] || '').trim().toLowerCase() === 'yes' ? 'yes' : 'no';
+    const ok = appendTrackerRow('Job Suggestions', [fmt(new Date()), s.client, s.address, s.unit, s.trade, scope.text, link, from, sure]);
+    if (!ok) { set('New', 'Tracker has no "Job Suggestions" tab yet: will retry'); return 'no tab'; }
+    set('Sent', 'Suggested to the admins' + (scope.removed ? '; ' + scope.removed + ' unsafe part(s) of the scope removed' : ''));
+  }
+  return 'ok';
 }
 
 /* ============================== outbox ============================== */
