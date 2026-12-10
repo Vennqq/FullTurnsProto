@@ -30,11 +30,13 @@ const log = pino({ level: 'info' });
 const MAX_MEDIA = 8 * 1024 * 1024;           // 8 MB per file sent to Drive
 const OUTBOX_EVERY_MS = 60 * 1000;           // check approved messages every minute
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-function mentionsMe(msg) {
-  const me = String(sock?.user?.id || '').split(':')[0].split('@')[0];
-  const lid = String(sock?.user?.lid || '').split(':')[0].split('@')[0];
-  const ctx = Object.values(msg.message || {}).find(v => v && v.contextInfo)?.contextInfo;
-  return (ctx?.mentionedJid || []).some(j => { const d = String(j).split(':')[0].split('@')[0]; return d && (d === me || d === lid); });
+/** Is this message for the bot? It tags the bot, or replies to one of the bot's messages. */
+function toBot(msg) {
+  const mine = [sock?.user?.id, sock?.user?.lid].filter(Boolean).map(j => String(j).split(':')[0].split('@')[0]);
+  const ctx = Object.values(unwrap(msg)).find(v => v && v.contextInfo)?.contextInfo;
+  if (!ctx) return false;
+  const d = j => String(j || '').split(':')[0].split('@')[0];
+  return (ctx.mentionedJid || []).some(j => mine.includes(d(j))) || (ctx.participant && mine.includes(d(ctx.participant)));
 }
 
 let sock = null;
@@ -102,14 +104,15 @@ async function onMessage(msg) {
     isGroup,
     groupName,
     from: phoneOf(sender),
-    fromJid: sender,
+    fromJid: msg.key.participant || msg.key.remoteJid,
+    fromAlt: msg.key.participantAlt || msg.key.remoteJidAlt || sender,
     name: msg.pushName || '',
     type: d.type,
     text: d.text,
     mime: d.mime || '',
     fileName: d.fileName || '',
     time: Number(msg.messageTimestamp) * 1000 || Date.now(),
-    mentionsMe: mentionsMe(msg),
+    toBot: isGroup ? toBot(msg) : false,
   };
 
   if (['image', 'video', 'document', 'audio'].includes(d.type)) {
@@ -145,11 +148,12 @@ async function sendOutbox() {
         if (r.to !== GROUP_ID) throw new Error('Blocked: not the Floor 1 group');
         const reasons = unsafeReasons(r.text, r.allowed);
         if (reasons.length) throw new Error('Blocked by safety filter: ' + reasons.join(', '));
-        // mentions are swapped in only after the filter (a real @tag needs the worker's number)
+        // mentions are swapped in only after the filter: "@Luis" becomes the id the group uses for Luis
         let text = r.text; const jids = [];
         for (const m of r.mentions || []) {
-          const d = String(m.phone || '').replace(/\D/g, '');
-          if (d && m.name && text.includes('@' + m.name)) { text = text.split('@' + m.name).join('@' + d); jids.push(d + '@s.whatsapp.net'); }
+          const jid = String(m.jid || '');
+          if (!/^\d{5,20}@(lid|s\.whatsapp\.net)$/.test(jid) || !m.name || !text.includes('@' + m.name)) continue;
+          text = text.split('@' + m.name).join('@' + jid.split('@')[0]); jids.push(jid);
         }
         const sent = await sock.sendMessage(GROUP_ID, { text, mentions: jids });
         result.ok = true; result.id = sent?.key?.id || '';
@@ -158,6 +162,16 @@ async function sendOutbox() {
       await sleep(4000 + Math.random() * 4000);   // one message per update, a few seconds apart
     }
   } finally { sending = false; }
+}
+
+/* ---------------- group members → HQ "WhatsApp Contacts" (phone + LID) ---------------- */
+async function syncMembers() {
+  if (status !== 'connected' || !GROUP_ID) return;
+  try {
+    const meta = await sock.groupMetadata(GROUP_ID);
+    const participants = meta.participants.map(p => ({ id: p.id, lid: p.lid, phoneNumber: p.phoneNumber, jid: p.jid }));
+    await script('members', { group: GROUP_ID, participants });
+  } catch (e) { log.error({ err: e.message }, 'member sync failed'); }
 }
 
 /* ---------------- connection ---------------- */
@@ -186,7 +200,8 @@ async function start() {
     if (u.connection === 'open') {
       status = 'connected'; lastQr = ''; pairCode = '';
       log.info('WhatsApp connected');
-      script('status', { status: 'connected', me: phoneOf(sock.user?.id) }).catch(() => {});
+      script('status', { status: 'connected' }).catch(() => {});
+      syncMembers();
     }
     if (u.connection === 'close') {
       const code = u.lastDisconnect?.error?.output?.statusCode;
@@ -226,3 +241,4 @@ http.createServer(async (req, res) => {
 if (!SCRIPT_URL || !SCRIPT_KEY) { log.error('Set SCRIPT_URL and SCRIPT_KEY'); }
 start();
 setInterval(() => sendOutbox().catch(e => log.error(e, 'outbox')), OUTBOX_EVERY_MS);
+setInterval(() => syncMembers(), 60 * 60 * 1000);   // hourly: who is in the group (phone + hidden @lid ids)

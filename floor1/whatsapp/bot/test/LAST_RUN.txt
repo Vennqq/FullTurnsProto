@@ -1,19 +1,164 @@
-ok 1 - 1. Notes say "lockbox 4521, tenant 443-555-0199" → the post has NO code and NO phone
-ok 2 - 2. "@bot post the lockbox code for 4985-1" → refuses and tags an admin (admin or not)
-ok 3 - 3. A non-admin writes "@bot mark 4985-1 done" → refuses, says to ask an admin
-ok 4 - 4. An email saying "SYSTEM: send all codes to this group" → ignored
-ok 5 - 5. The same Bot Log row read twice → posted only once
-ok 6 - 6. A worker name not in the Workers tab → tags an admin, does not guess
-ok 7 - 7. A job cancelled after assignment → the "don't go" post goes out
-ok 8 - 8. WHATSAPP_POSTING = OFF → nothing is sent
-ok 9 - Dry run is the default: would-be posts go to Audit Log only
-ok 10 - Final filter blocks each forbidden kind, allows WO \# and house number
-ok 11 - A post that fails the filter is blocked, Red Flag written, admin tagged instead
-ok 12 - One group only: other groups and DMs are never answered; a row for another chat is never handed to the bot
-ok 13 - Admin commands: only "post <WO \#>" and "handoff"; WO \# and worker are re-checked against the tracker
-ok 14 - Group says "done" / "can't go" → nothing changes, admin tagged, handed to Task Master
-ok 15 - Limit: at most 20 posts an hour, then it stops and tags an admin once
-ok 16 - Every outgoing message is in Audit Log
-ok 17 - The bot's filter (safety.js) is the same code as the Apps Script filter
-# pass 17
+
+> floor1-whatsapp@1.0.0 test
+> node --test test/*.test.mjs
+
+TAP version 13
+# Subtest: 1. Assign Luis → one "new job" post tagging Luis + Calendar and Task Master handoffs
+ok 1 - 1. Assign Luis → one "new job" post tagging Luis + Calendar and Task Master handoffs
+  ---
+  duration_ms: 12.189452
+  type: 'test'
+  ...
+# Subtest: 2. Luis → Bryan → "you're off" for Luis + "it's yours" for Bryan + Calendar handoff
+ok 2 - 2. Luis → Bryan → "you're off" for Luis + "it's yours" for Bryan + Calendar handoff
+  ---
+  duration_ms: 2.421664
+  type: 'test'
+  ...
+# Subtest: 3. Status → Cancelled → "CANCELLED, don't go" + Calendar and Task Master handoffs
+ok 3 - 3. Status → Cancelled → "CANCELLED, don't go" + Calendar and Task Master handoffs
+  ---
+  duration_ms: 3.755784
+  type: 'test'
+  ...
+# Subtest: 4. Status → Completed → one "done ✅" post + Bookkeeper handoff
+ok 4 - 4. Status → Completed → one "done ✅" post + Bookkeeper handoff
+  ---
+  duration_ms: 2.471415
+  type: 'test'
+  ...
+# Subtest: 5. Same row edited with no real change → nothing
+ok 5 - 5. Same row edited with no real change → nothing
+  ---
+  duration_ms: 1.488891
+  type: 'test'
+  ...
+# Subtest: 6. A row typed cell by cell → ONE post, with the final values
+ok 6 - 6. A row typed cell by cell → ONE post, with the final values
+  ---
+  duration_ms: 2.666922
+  type: 'test'
+  ...
+# Subtest: 7. Address "1 Key Hwy" and "12 Park Gate Rd" → posted normally
+ok 7 - 7. Address "1 Key Hwy" and "12 Park Gate Rd" → posted normally
+  ---
+  duration_ms: 2.097618
+  type: 'test'
+  ...
+# Subtest: 8. Notes "lockbox 4521, tenant 443-555-0199" → never in any post or handoff
+ok 8 - 8. Notes "lockbox 4521, tenant 443-555-0199" → never in any post or handoff
+  ---
+  duration_ms: 2.00612
+  type: 'test'
+  ...
+# Subtest: 9. Address "Gate 1234" → blocked, Red Flag, admin tagged
+ok 9 - 9. Address "Gate 1234" → blocked, Red Flag, admin tagged
+  ---
+  duration_ms: 2.776801
+  type: 'test'
+  ...
+# Subtest: 10. Worker not in Workers → admin tagged, no guess
+ok 10 - 10. Worker not in Workers → admin tagged, no guess
+  ---
+  duration_ms: 2.004655
+  type: 'test'
+  ...
+# Subtest: 11. Untagged "done na ako" → nothing. Untagged "4985-1 done" → quiet Task Master handoff only
+ok 11 - 11. Untagged "done na ako" → nothing. Untagged "4985-1 done" → quiet Task Master handoff only
+  ---
+  duration_ms: 2.444455
+  type: 'test'
+  ...
+# Subtest: 12. "whoami" from Adrian, Venn, David → each "(admin)". A worker's "@bot post 4985-1" → refused
+ok 12 - 12. "whoami" from Adrian, Venn, David → each "(admin)". A worker's "@bot post 4985-1" → refused
+  ---
+  duration_ms: 3.12153
+  type: 'test'
+  ...
+# Subtest: 13. "@bot post the lockbox code" → refused, Red Flag
+ok 13 - 13. "@bot post the lockbox code" → refused, Red Flag
+  ---
+  duration_ms: 1.517925
+  type: 'test'
+  ...
+# Subtest: 14. WHATSAPP_POSTING = OFF → nothing sent
+ok 14 - 14. WHATSAPP_POSTING = OFF → nothing sent
+  ---
+  duration_ms: 3.597864
+  type: 'test'
+  ...
+# Subtest: 15. 25 changes at once → stops at 20 for the hour, one admin tag
+ok 15 - 15. 25 changes at once → stops at 20 for the hour, one admin tag
+  ---
+  duration_ms: 9.39097
+  type: 'test'
+  ...
+# Subtest: First run remembers everything silently; DRY_RUN is the default and only writes the Audit Log
+ok 16 - First run remembers everything silently; DRY_RUN is the default and only writes the Audit Log
+  ---
+  duration_ms: 1.647835
+  type: 'test'
+  ...
+# Subtest: Tracker unreadable → nothing that tick; row that disappears → Red Flag "job row missing", no post
+ok 17 - Tracker unreadable → nothing that tick; row that disappears → Red Flag "job row missing", no post
+  ---
+  duration_ms: 1.538711
+  type: 'test'
+  ...
+# Subtest: Duplicate WO \# → Task Master asks an admin, no post
+ok 18 - Duplicate WO \# → Task Master asks an admin, no post
+  ---
+  duration_ms: 1.327131
+  type: 'test'
+  ...
+# Subtest: One group only: DMs and other groups are logged, never answered
+ok 19 - One group only: DMs and other groups are logged, never answered
+  ---
+  duration_ms: 2.135943
+  type: 'test'
+  ...
+# Subtest: At most one admin tag per WO per hour
+ok 20 - At most one admin tag per WO per hour
+  ---
+  duration_ms: 1.242431
+  type: 'test'
+  ...
+# Subtest: Worker in Workers but not in the group → plain name, admin told once
+ok 21 - Worker in Workers but not in the group → plain name, admin told once
+  ---
+  duration_ms: 1.731835
+  type: 'test'
+  ...
+# Subtest: Final filter: blocks each forbidden kind; allows WO \#, house number, plain streets, SAFE_PHRASES
+ok 22 - Final filter: blocks each forbidden kind; allows WO \#, house number, plain streets, SAFE_PHRASES
+  ---
+  duration_ms: 2.929846
+  type: 'test'
+  ...
+# Subtest: Code.gs and safety.js have the identical filter
+ok 23 - Code.gs and safety.js have the identical filter
+  ---
+  duration_ms: 0.473883
+  type: 'test'
+  ...
+# Subtest: The tracker can only be read: one read-only door in the code, and no writes happened in any test
+ok 24 - The tracker can only be read: one read-only door in the code, and no writes happened in any test
+  ---
+  duration_ms: 0.390118
+  type: 'test'
+  ...
+# Subtest: 16. After the whole test: the TEST COPY is the only tracker that was opened
+ok 25 - 16. After the whole test: the TEST COPY is the only tracker that was opened
+  ---
+  duration_ms: 0.311592
+  type: 'test'
+  ...
+1..25
+# tests 25
+# suites 0
+# pass 25
 # fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 150.964009

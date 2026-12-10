@@ -37,52 +37,89 @@ class Book {
   getName() { return 'fake'; }
 }
 
-export function makeEnv({ group = '120363000000000001@g.us', admins = { '15550000001': 'David' }, mode = 'ON', tracker, workers } = {}) {
+export const TEST_COPY = 'TEST-COPY-of-tracker';
+export const REAL_TRACKER = '1JRS7ol5chi1uywz4g7IIvu-0yHuV7fzFXoeJ-eNr6s8';
+export const GROUP = '120363000000000001@g.us';
+export const ADMINS = { Adrian: '15550000001', Venn: '15550000002', David: '15550000003' };
+
+export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMINS, group = GROUP } = {}) {
+  const config = [['Key', 'Value']];
+  if (mode !== null) config.push(['WHATSAPP_POSTING', mode]);
+  if (safePhrases) config.push(['SAFE_PHRASES', safePhrases]);
   const hq = new Book({
-    'Config': mode === null ? [['Key', 'Value']] : [['Key', 'Value'], ['WHATSAPP_POSTING', mode]],
+    'Config': config,
     'Audit Log': [['Time', 'Actor', 'Record Type', 'Record ID', 'Field', 'Old', 'New', 'Note']],
     'Red Flags': [['Date', 'Type', 'Record', 'Detail', 'Severity', 'Resolved', 'Notes']],
     'Handoffs': [['Handoff ID', 'Time', 'From', 'To', 'Type', 'Reference', 'Payload', 'Status', 'Processed At', 'Result']],
-    'WhatsApp Inbox': [['Received At', 'From', 'Name', 'Message ID', 'Type', 'Text', 'Chat', 'Reply', 'Status', 'Handled By', 'Notes']],
-    'WhatsApp Outbox': [['Msg ID', 'Created At', 'To', 'To Name', 'Text', 'Reference', 'Created By', 'Approval', 'Status', 'Sent At', 'WA Id', 'Error', 'Mentions']],
-    'WhatsApp Contacts': [['WhatsApp ID', 'Name', 'Role', 'Last', 'Window', 'Notes']],
+    'WhatsApp Inbox': [['Received At', 'From', 'Name', 'Message ID', 'Type', 'Text', 'Chat', 'Result', 'Status', 'Handled By', 'Notes']],
+    'WhatsApp Outbox': [['Msg ID', 'Created At', 'To', 'To Name', 'Text', 'Reference', 'Created By', 'Approval', 'Status', 'Sent At', 'WA Id', 'Error', 'Extra']],
+    'WhatsApp Contacts': [['Phone', 'LID', 'Name', 'Role', 'Last Seen', 'Notes']],
   });
   const tr = new Book({
-    'Work Orders': [['WO #', 'Date Received', 'Client', 'Property Address', 'Unit', 'Scope of Work', 'Trade', 'Assigned Worker', 'Assigned By', 'Status', 'Scheduled Date', 'Completed Date', 'Posted', 'Invoice #', 'Email', 'Notes', 'Bot Notes'], ...(tracker || [])],
-    'Workers': [['Worker', 'Trade', 'WhatsApp / Phone', 'Active'], ...(workers || [['Luis', 'Paint', '', 'TRUE'], ['Bryan', 'Paint', '', 'TRUE']])],
+    'Work Orders': [['WO #', 'Date Received', 'Client', 'Property Address', 'Unit', 'Scope of Work', 'Trade', 'Assigned Worker', 'Assigned By', 'Status', 'Scheduled Date', 'Completed Date', 'Posted to WhatsApp', 'Invoice #', 'Email', 'Notes', 'Bot Notes']],
+    'Workers': [['Worker', 'Trade', 'WhatsApp / Phone', 'Active'], ...(workers || [['Luis', 'Paint', '14105550101', 'TRUE'], ['Bryan', 'Paint', '14105550102', 'TRUE'], ['Old Guy', 'Paint', '', 'FALSE']])],
     'Bot Log': [['Time', 'Source', 'WO #', 'Client', 'What happened', 'Details']],
   });
-  const props = { SCRIPT_KEY: 'k' };
+  const opened = [], trackerWrites = [];
+  for (const sh of Object.values(tr.tabs)) {                     // trap: any write to the tracker is recorded
+    sh.appendRow = () => trackerWrites.push(sh.name + ': appendRow');
+    const gr = sh.getRange.bind(sh);
+    sh.getRange = (...a) => { const r = gr(...a); return { ...r, setValues: () => trackerWrites.push(sh.name + ': setValues'), setValue: () => trackerWrites.push(sh.name + ': setValue') }; };
+  }
+  const props = { SCRIPT_KEY: 'k', TRACKER_ID: TEST_COPY, GROUP_ID: group,
+    ADMINS: Object.entries(admins).map(([n, p]) => n + ':' + p).join(', ') };
+  let trackerBroken = false;
   const pad = n => String(n).padStart(2, '0');
   const ctx = {
     console,
-    SpreadsheetApp: { getActive: () => hq, openById: id => (id.startsWith('1JRS') ? tr : hq) },
+    SpreadsheetApp: {
+      getActive: () => hq,
+      openById: id => {
+        if (id === TEST_COPY || id === REAL_TRACKER) { opened.push(id); if (trackerBroken) throw new Error('timeout'); }
+        return id === TEST_COPY ? tr : (id === REAL_TRACKER ? new Book({}) : hq);
+      },
+    },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = String(v); } }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock: () => {}, releaseLock: () => {} }) },
     Utilities: { formatDate: (d, tz, f) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`.slice(0, f.length > 10 ? 16 : 10), getUuid: () => 'u' },
     ContentService: { createTextOutput: t => ({ setMimeType: () => t }), MimeType: { JSON: 'json' } },
   };
-  let src = fs.readFileSync(CODE_PATH, 'utf8')
-    .replace("const GROUP_ID = '';", `const GROUP_ID = ${JSON.stringify(group)};`)
-    .replace(/const ADMINS = \{[\s\S]*?\n\};/, `const ADMINS = ${JSON.stringify(admins)};`);
   vm.createContext(ctx);
-  vm.runInContext(src + '\n;globalThis.__api = { incoming, outbox, trackerTick, gate, unsafeReasons, buildPost, streetOnly, postingMode };', ctx);
+  vm.runInContext(fs.readFileSync(CODE_PATH, 'utf8') +
+    '\n;globalThis.__api = { incoming, outbox, trackerTick, gate, unsafeReasons, postingMode, syncMembers, streetOnly };', ctx);
   const api = ctx.__api;
-  return {
-    api, hq, tr, props,
-    tab: n => hq.getSheetByName(n).rows,
+  const cols = { wo: 0, client: 2, address: 3, unit: 4, scope: 5, worker: 7, status: 9, scheduled: 10, notes: 15, botNotes: 16 };
+  const wo = tr.getSheetByName('Work Orders').rows;
+  let n = 0;
+  const env = {
+    api, hq, tr, props, opened, trackerWrites,
+    breakTracker: v => { trackerBroken = v; },
     outboxRows: () => hq.getSheetByName('WhatsApp Outbox').rows.slice(1),
+    posts: () => hq.getSheetByName('WhatsApp Outbox').rows.slice(1).map(r => r[4]),
     audit: () => hq.getSheetByName('Audit Log').rows.slice(1),
     flags: () => hq.getSheetByName('Red Flags').rows.slice(1),
     handoffs: () => hq.getSheetByName('Handoffs').rows.slice(1),
-    setJob: (wo, cols) => {
-      const rows = tr.getSheetByName('Work Orders').rows;
-      let r = rows.find(x => x[0] === wo);
-      if (!r) { r = [wo, '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '']; rows.push(r); }
-      const idx = { address: 3, unit: 4, scope: 5, worker: 7, status: 9, notes: 15, botNotes: 16 };
-      for (const [k, v] of Object.entries(cols)) r[idx[k]] = v;
-    },
-    botLog: (wo, what = 'changed') => tr.getSheetByName('Bot Log').rows.push(['12/10/2026, 12:00:00', 'sheet', wo, 'Client', what, '']),
-    setMode: m => { hq.getSheetByName('Config').rows[1][1] = m; },
+    contacts: () => hq.getSheetByName('WhatsApp Contacts').rows.slice(1),
+    /** add a full row (index returned) */
+    addRow: f => { const r = Array(17).fill(''); for (const [k, v] of Object.entries(f)) r[cols[k]] = v; wo.push(r); return wo.length - 1; },
+    /** edit cells of row i */
+    edit: (i, f) => { for (const [k, v] of Object.entries(f)) wo[i][cols[k]] = v; },
+    removeRow: i => wo.splice(i, 1),
+    tick: () => api.trackerTick(),
+    settle: () => { api.trackerTick(); return api.trackerTick(); },     // a change must be seen on two reads
+    setMode: m => { const c = hq.getSheetByName('Config').rows; const r = c.find(x => x[0] === 'WHATSAPP_POSTING'); if (r) r[1] = m; else c.push(['WHATSAPP_POSTING', m]); },
+    /** a group message. from = phone digits or 'NNN@lid'. */
+    say: (from, text, extra = {}) => api.incoming({ id: 'm' + (++n), chat: group, isGroup: true, groupName: 'Floor 1 TEST',
+      from: String(from).split('@')[0], fromJid: String(from).includes('@') ? from : from + '@s.whatsapp.net', name: 'x', type: 'text', text, ...extra }),
   };
+  // group members: everyone shows up with a hidden @lid id; Venn only by lid in messages
+  api.syncMembers({ group, participants: [
+    { id: '90000000000001@lid', phoneNumber: ADMINS.Adrian + '@s.whatsapp.net' },
+    { id: '90000000000002@lid', phoneNumber: ADMINS.Venn + '@s.whatsapp.net' },
+    { id: ADMINS.David + '@s.whatsapp.net' },
+    { id: '90000000000101@lid', phoneNumber: '14105550101@s.whatsapp.net' },
+    { id: '90000000000102@lid', phoneNumber: '14105550102@s.whatsapp.net' },
+    { id: '90000000000999@lid', phoneNumber: '14105550999@s.whatsapp.net' },
+  ] });
+  return env;
 }
