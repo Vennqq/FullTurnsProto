@@ -432,6 +432,9 @@ test('The tracker is read only except ONE door that appends 9 cells (A to I) to 
   assert.equal((src.match(/openById\(/g) || []).length, 2);          // HQ, and once inside trackerBook
   assert.equal((src.match(/trackerBook\(/g) || []).length, 3);       // defined, used by readTrackerTab and appendTrackerRow only
   assert.deepEqual(src.match(/appendTrackerRow\([^,)]*/g), ['appendTrackerRow(tab', "appendTrackerRow('GC Reports'", "appendTrackerRow('Job Suggestions'"]);
+  assert.deepEqual(src.match(/readTrackerTab\([^)]*'suggest'\)/g), ["readTrackerTab(null, false, 'suggest')"]);   // setup() title only
+  assert.deepEqual(src.match(/trackerJobs\('suggest'\)/g), ["trackerJobs('suggest')"]);    // the only reader of the real tracker
+  assert.ok(src.includes("const SUGGEST_READ_TABS = ['Work Orders', 'Finished'];") && append.includes("trackerBook(tab === 'Job Suggestions' ? 'suggest' : '')"));
   const env = makeEnv(); all.push(env);
   assert.throws(() => env.api.appendTrackerRow('Work Orders', ['x']), /may not write/);
   assert.throws(() => env.api.appendTrackerRow('Finished', ['x']), /may not write/);
@@ -592,7 +595,7 @@ test('24. "These two units are ready to be cleaned: 36 Serpens Ct, 8849 Fontana 
   const last = plain(env.suggestions()[2]);
   assert.deepEqual(last.slice(2, 7), ['10 Elm St', '', 'Paint/Punch', 'Paint bedroom', '']);
   assert.deepEqual(env.queueRows().slice(2).map(r => r[11]), ['Blocked', 'Blocked', 'Sent']);
-  assert.equal(ho(env, 'Task Master', 'Job request by email: no street address').length, 1);
+  assert.equal(ho(env, 'Task Master', 'Job suggestion: no street address').length, 1);
 });
 
 test('25. AppFolio email → no row (thank-you / scheduling replies are not queued by the Email Manager; code also needs a street address)', () => {
@@ -652,11 +655,128 @@ test('Luis Refinish = Luis (Adrian, Dec 11): tagged as @Luis, and his started/do
   assert.ok(env.posts()[0].includes('(worker not found in Workers, please check)'));
 });
 
-test('17. After the whole test: the TEST COPY is the only tracker that was opened', () => {
+/* ---------- Dec 12 (Adrian): Job Suggestions go to the REAL tracker; everything else stays on the test copy ---------- */
+const real = () => fresh({ suggest: true });
+test('Two trackers: a suggestion lands in the REAL tracker\'s Job Suggestions; every other read and write stays on the test copy', () => {
+  const env = real();
+  env.addRow({ wo: '4985-1', client: 'Better MGMT', address: '1808 Walbrook Ave', worker: 'Luis', status: 'Assigned' });   // test copy job
+  env.settle();
+  env.say(LUIS, 'done 1808 Walbrook');                                                         // GC Reports
+  env.queue({ client: 'LaSalle Park Realty', address: '125 Main St', trade: 'Paint/Punch', scope: 'Repair list', from: 'Office chat', link: '', thread: '' });
+  env.tick();
+  assert.deepEqual(plain(env.realSuggestions().map(r => r.slice(1, 9))), [['LaSalle Park Realty', '125 Main St', '', 'Paint/Punch', 'Repair list', '', 'Office chat', 'yes']]);
+  assert.equal(env.suggestions().length, 0);                                                   // nothing in the test copy's Job Suggestions
+  assert.equal(env.gcRows().length, 1);                                                        // GC Reports: test copy
+  assert.equal(env.real.tabs['GC Reports'].rows.length, 1);
+  assert.equal(env.posts().length, 1);                                                         // posts from the test copy's jobs
+  assert.deepEqual(env.realTabsUsed.slice().sort(), ['Finished', 'Job Suggestions', 'Work Orders']);   // never Workers, Bot Log, GC Reports there
+  assert.deepEqual(env.props.TRACKERS_OPENED.split(','), [TEST_COPY, REAL_TRACKER]);
+  assert.deepEqual(env.trackerWrites, []);
+  // the door itself: the real tracker may only be read in Work Orders + Finished
+  assert.throws(() => env.api.readTrackerTab('Workers', false, 'suggest'), /may not read/);
+  assert.throws(() => env.api.readTrackerTab('Bot Log', false, 'suggest'), /may not read/);
+  // no New rows → the real tracker is not even opened
+  const n = env.opened.length; env.tick(); env.tick();
+  assert.equal(env.opened.slice(n).filter(id => id === REAL_TRACKER).length, 0);
+});
+
+test('Two trackers: "already in the tracker" is checked against the REAL tracker (Work Orders + Finished), not the test copy', () => {
+  const env = real();
+  env.addRealRow({ wo: '5001-1', client: 'Better MGMT', address: '208 N Monroe St, Baltimore MD', trade: 'Paint/Punch', status: 'Needs Assignment' });
+  env.addRealRow({ wo: '5002-1', client: 'Joe Garfein', address: '5317 Columbia Rd Apt #K', trade: 'Flooring', status: 'Completed', completed: daysAgo(3) }, 'Finished');
+  env.addRow({ wo: '-', client: 'Olive Tree', address: '9 Test Copy Ln', trade: 'Cleaning', status: 'Needs Assignment' });   // only in the test copy
+  env.settle();
+  env.queue({ client: 'Better MGMT', address: '208 North Monroe Street', trade: 'Paint/Punch' });
+  env.queue({ client: 'Autumn Columbia', address: '5317 Columbia Road', unit: 'K', trade: 'Flooring', from: 'Square #002208', link: '' });   // other client spelling
+  env.queue({ client: 'Olive Tree', address: '9 Test Copy Ln', trade: 'Cleaning' });
+  env.tick();
+  assert.deepEqual(env.queueRows().map(r => r[11] + ': ' + r[12]), ['Skipped: Already in the tracker', 'Skipped: Already in the tracker', 'Sent: Suggested to the admins']);
+  assert.deepEqual(env.realSuggestions().map(r => r[2]), ['9 Test Copy Ln']);
+});
+
+test('Two trackers: real tracker unreadable → the rows stay New and go out on a later tick; the test copy keeps running', () => {
+  const env = real();
+  env.queue({ client: 'X', address: '10 Elm St', trade: 'Cleaning' });
+  env.breakReal(true);
+  assert.equal(env.tick(), 'ok');
+  assert.deepEqual(env.queueRows().map(r => r[11]), ['New']);
+  env.breakReal(false);
+  env.tick();
+  assert.deepEqual(env.queueRows().map(r => r[11]), ['Sent']);
+  assert.equal(env.realSuggestions().length, 1);
+});
+
+test('Office chat job without an email: G Email link empty, H "Office chat"; Square invoice: H "Square #002208"', () => {
+  const env = real();
+  env.queue({ client: 'Concordia Property Management', address: '2421 Garrison Blvd', unit: 'B', trade: 'Other', scope: 'Glazing, booked for Mon 12/21 10 AM', from: 'Office chat', link: '', sender: '', thread: '' });
+  env.queue({ client: 'Joe Garfein', address: '5317 Columbia Rd', unit: 'K', trade: 'Flooring', scope: 'Carpet install', from: 'square #002208', link: '', sender: '', thread: '' });
+  env.queue({ client: 'X', address: '11 Elm St', trade: 'Cleaning', from: 'Office chat', link: 'https://evil.example/x' });
+  env.tick();
+  assert.deepEqual(plain(env.realSuggestions().map(r => [r[2], r[3], r[6], r[7]])), [
+    ['2421 Garrison Blvd', 'B', '', 'Office chat'], ['5317 Columbia Rd', 'K', '', 'Square #002208'], ['11 Elm St', '', '', 'Office chat']]);
+  assert.equal(env.handoffs().length, 0);                                                      // no Owner tasks / handoffs for these
+  // no street address (e.g. Concordia "G 2421B") → no row, Task Master asks an admin
+  env.queue({ client: 'Concordia Property Management', address: 'G 2421B', trade: 'Other', from: 'Square #002209', link: '' });
+  env.tick();
+  assert.equal(env.realSuggestions().length, 3);
+  assert.equal(env.queueRows()[3][11], 'Blocked');
+  assert.match(ho(env, 'Task Master', 'Job suggestion: no street address')[0][6], /from Square #002209/);
+});
+
+test('Duplicates: "N Potomac" = "North Potomac", "St" = "Street", "Ave" = "Avenue", case and punctuation ignored → skipped', () => {
+  const env = real();
+  env.addRealRow({ wo: '5010-1', client: 'LaSalle Park Realty', address: '125 N Potomac St, Hagerstown MD 21740', trade: 'Paint/Punch', status: 'Needs Assignment' });
+  env.addRealRow({ wo: '5011-1', client: 'The Mount Washington Group', address: '2803 Virginia Avenue', unit: 'C4', trade: 'Cleaning', status: 'Assigned' });
+  env.settle();
+  env.queue({ client: 'LaSalle Park Realty', address: '125 North Potomac Street', trade: 'Paint/Punch' });
+  env.queue({ client: 'lasalle park realty', address: '125 n. potomac st.', trade: 'Paint/Punch' });
+  env.queue({ client: 'Mount washington', address: '2803 VIRGINIA AVE', unit: 'Apt C4', trade: 'Cleaning' });
+  env.queue({ client: '', address: '2803 Virginia Ave.', unit: '#C4', trade: 'Cleaning', from: 'Office chat', link: '' });   // no client: street + unit + trade
+  env.queue({ client: 'LaSalle Park Realty', address: '125 S Potomac St', trade: 'Paint/Punch' });            // South ≠ North → new
+  env.queue({ client: 'Mount washington', address: '2803 Virginia Ave', unit: 'C5', trade: 'Cleaning' });   // other unit → new
+  env.tick();
+  assert.deepEqual(env.queueRows().map(r => r[11]), ['Skipped', 'Skipped', 'Skipped', 'Skipped', 'Sent', 'Sent']);
+  env.queue({ client: 'LaSalle Park Realty', address: '125 South Potomac Street', trade: 'Paint/Punch' });     // already suggested
+  env.tick();
+  assert.equal(env.queueRows()[6][12], 'Already suggested');
+  assert.deepEqual(env.realSuggestions().map(r => r[2]), ['125 S Potomac St', '2803 Virginia Ave']);
+});
+
+test('Sure = "no" whenever anything is guessed: a "?" unit, trade or address, an unclear trade, or a unit that was dropped', () => {
+  const env = real();
+  env.queue({ client: 'A', address: '1 Elm St', unit: 'K?', trade: 'Cleaning', sure: 'yes' });            // guessed unit
+  env.queue({ client: 'A', address: '2 Elm St', trade: 'Cleaning?', sure: 'yes' });                       // guessed trade
+  env.queue({ client: 'A', address: '3 Elm St?', trade: 'Cleaning', sure: 'yes' });                       // guessed address
+  env.queue({ client: 'A', address: '4 Elm St', trade: '', sure: 'yes' });                                // trade unclear
+  env.queue({ client: 'A', address: '5 Elm St', unit: '=HYPERLINK("x")', trade: 'Cleaning', sure: 'yes' }); // unit dropped
+  env.queue({ client: 'A', address: '6 Elm St', trade: 'Cleaning', sure: 'no' });                          // the agent was not sure
+  env.queue({ client: 'A', address: '7 Elm St', unit: 'K', trade: 'Cleaning', sure: 'yes' });             // nothing guessed
+  env.tick();
+  assert.deepEqual(plain(env.realSuggestions().map(r => [r[2], r[3], r[4], r[8]])), [
+    ['1 Elm St', 'K', 'Cleaning', 'no'], ['2 Elm St', '', 'Cleaning', 'no'], ['3 Elm St', '', 'Cleaning', 'no'], ['4 Elm St', '', '', 'no'],
+    ['5 Elm St', '', 'Cleaning', 'no'], ['6 Elm St', '', 'Cleaning', 'no'], ['7 Elm St', 'K', 'Cleaning', 'yes']]);
+  assert.match(env.queueRows()[0][12], /Sure set to no/);
+});
+
+test('setup() logs both tracker ids and creates the HQ "Email Log" tab (one row per client email the Email Manager reads)', () => {
+  const env = real();
+  env.api.setup();
+  assert.ok(env.logs.some(l => l.startsWith('TRACKER_ID (everything') && l.includes(TEST_COPY)));
+  assert.ok(env.logs.some(l => l.startsWith('SUGGEST_TRACKER_ID (Job Suggestions only') && l.includes(REAL_TRACKER)));
+  assert.ok(env.logs.some(l => l === 'Trackers ever opened by this script: ' + TEST_COPY + ',' + REAL_TRACKER));
+  assert.deepEqual(plain(env.hq.getSheetByName('Email Log').rows[0]), ['Time', 'Gmail thread id', 'Sender', 'Subject', 'Client', 'Decision', 'Why', 'Queue rows']);
+  const old = fresh(); old.api.setup();
+  assert.ok(old.logs.some(l => l.includes('(not set: suggestions go to TRACKER_ID)')));
+});
+
+test('17. After the whole test: only the TEST COPY was opened, plus the real tracker where SUGGEST_TRACKER_ID is set (Job Suggestions only)', () => {
   assert.ok(all.length > 10);
   for (const env of all) {
-    assert.ok(env.opened.every(id => id === TEST_COPY), 'opened ' + env.opened.join(','));
-    assert.equal(env.props.TRACKERS_OPENED, TEST_COPY);
+    const allowed = env.props.SUGGEST_TRACKER_ID ? [TEST_COPY, REAL_TRACKER] : [TEST_COPY];
+    assert.ok(env.opened.every(id => allowed.includes(id)), 'opened ' + env.opened.join(','));
+    assert.ok(env.props.TRACKERS_OPENED.split(',').every(id => allowed.includes(id)), env.props.TRACKERS_OPENED);
+    assert.ok(env.realTabsUsed.every(t => ['Work Orders', 'Finished', 'Job Suggestions'].includes(t)), env.realTabsUsed.join(','));
+    if (!env.props.SUGGEST_TRACKER_ID) assert.deepEqual(env.realTabsUsed, []);
     assert.deepEqual(env.trackerWrites, []);
   }
 });

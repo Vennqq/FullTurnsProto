@@ -5,7 +5,7 @@ Links a spare WhatsApp account (like WhatsApp Web) to the Floor 1 HQ sheet. Buil
 - Reads the tracker's Work Orders and Finished tabs every minute and posts fixed-template job notices in ONE group.
 - When a worker says done / started / a problem (without tagging the bot), appends ONE row to the tracker's "GC Reports" tab (columns A to I) so the Full Turns bot can ask an admin. 
 - Every incoming message is logged to the **WhatsApp Inbox** tab. Photos/files go to the Drive folder **WhatsApp Uploads**.
-- Copies the Email Manager's checked job suggestions from HQ "Job Suggestions Queue" to the tracker's "Job Suggestions" tab (columns A to I). GC Reports and Job Suggestions appends are the only writes to the tracker.
+- Copies checked job suggestions from HQ "Job Suggestions Queue" (any source: client email, Office chat, Square invoice with no work order) to the "Job Suggestions" tab (columns A to I) of **SUGGEST_TRACKER_ID** (the real tracker, Dec 12). Everything else (tracker reads, posts, GC Reports, board fill) uses **TRACKER_ID** (the test copy). GC Reports and Job Suggestions appends are the only writes to a tracker; in the real tracker Floor 1 only appends to Job Suggestions and reads Work Orders + Finished.
 - Never a DM, never another group, never clients or property managers.
 
 ## Board fill (Floor 1 HQ "Work Orders" only, never the tracker)
@@ -22,6 +22,7 @@ Fills EMPTY boxes on the Floor 1 Boards; never overwrites what a person typed. A
 | Property | Value |
 |---|---|
 | `TRACKER_ID` | the TRACKER TEST COPY for testing; the real tracker only at go-live |
+| `SUGGEST_TRACKER_ID` | the REAL tracker `1JRS7ol5chi1uywz4g7IIvu-0yHuV7fzFXoeJ-eNr6s8` (Dec 12): Job Suggestions only. Empty = suggestions go to TRACKER_ID |
 | `GROUP_ID` | the one group (…@g.us). Railway variable `GROUP_ID` must be the same |
 | `ADMINS` | `Adrian:digits, Venn:digits, David:digits` |
 | `SCRIPT_KEY` | same as Railway `SCRIPT_KEY` |
@@ -42,6 +43,7 @@ Unofficial WhatsApp client (Baileys): WhatsApp may ban the number. Keep volume l
 |---|---|
 | Tracker is read only (one door `trackerBook`: `readTrackerTab` reads; `appendTrackerRow` appends 9 cells to GC Reports or Job Suggestions only and throws for any other tab; no hard-coded ID) | Code.gs, static test, write trap in the test harness |
 | Job Suggestions: AppFolio skipped, street address required, one address per row, no duplicates of open / last-30-days jobs, unsafe scope sentences removed, Gmail links only | `suggestTick()` |
+| Job Suggestions go to SUGGEST_TRACKER_ID only (append Job Suggestions; read Work Orders + Finished, any other tab throws); duplicates matched as street words (N = North, St = Street, Ave = Avenue, case and punctuation ignored) + unit + trade; a "?" in address / unit / trade or an unclear trade = Sure no; From may be a first name, "Office chat" or "Square #NNNNNN" | `trackerBook('suggest')`, `suggestTick()`, tests "Two trackers", "Duplicates", "Sure" |
 | Waiting rows: no post until Waiting → Assigned; key for "-" rows includes Trade; a job moving to Finished is the same job | `trackerJobs()`, `targetTold()`, `buildPosts()` |
 | Fixed templates only: new job, reassigned, unassigned, 2nd worker joins, one worker off, cancelled, done | `buildPosts()` |
 | Two reads must agree before acting; no change = no post | `trackerTick()` |

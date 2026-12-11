@@ -7,6 +7,10 @@
  * SAFETY IS CODE:
  *  - The tracker is opened ONLY through trackerBook, used by readTrackerTab() (read values only) and appendTrackerRow,
  *    the two exceptions: it appends ONE new row, columns A to I, to "GC Reports" or "Job Suggestions". Nothing else is ever written there.
+ *  - TWO trackers (Adrian, Dec 12): TRACKER_ID (the test copy until go-live) is used for EVERYTHING: trackerTick, posts,
+ *    GC Reports, board fill, the WhatsApp Posted record. SUGGEST_TRACKER_ID (the real tracker) is used for Job Suggestions
+ *    ONLY: append A to I to its "Job Suggestions" tab, and read its "Work Orders" + "Finished" for the "already in the
+ *    tracker" check. Any other tab there throws. Not set = Job Suggestions use TRACKER_ID, as before.
  *  - Posts are built only from fields (WO #, street, worker, Drive folder link). Scope / Notes / Bot Notes text is never used.
  *  - unsafeReasons() runs when queueing and again in the bot right before sending (safety.js is the same code).
  *  - One group only (Script Property GROUP_ID, must equal Railway GROUP_ID). Never a DM.
@@ -18,6 +22,8 @@
  *
  * Script Properties (Project Settings > Script properties):
  *  TRACKER_ID   the tracker to read. Use the TRACKER TEST COPY first, the real one only at go-live.
+ *  SUGGEST_TRACKER_ID  the tracker that receives Job Suggestions (the REAL tracker, Dec 12). Only Job Suggestions (append)
+ *               and Work Orders + Finished (read) are ever touched there. Leave empty to send suggestions to TRACKER_ID.
  *  GROUP_ID     the ONE WhatsApp group, e.g. 120363012345678901@g.us
  *  ADMINS       Adrian:15551234567, Venn:15557654321, David:15550000000   (phone digits with country code)
  *  SCRIPT_KEY   created by setup(); same value in Railway
@@ -85,12 +91,14 @@ function unsafeReasons(text, allowed) {
   return reasons;
 }
 
-/* ============================== tracker: READ ONLY, one exception (append to "GC Reports", A to I) ============================== */
+/* ============================== tracker: READ ONLY, one exception (append to "GC Reports" / "Job Suggestions", A to I) ============================== */
 const trackerOpened = [];                                          // every tracker id this run opened (for test 17)
-/** Opens the tracker. Called ONLY by readTrackerTab and appendTrackerRow right below. */
-function trackerBook() {
-  const id = prop('TRACKER_ID');
-  if (!id) throw new Error('TRACKER_ID is not set');
+/** which tracker: '' = TRACKER_ID (everything), 'suggest' = SUGGEST_TRACKER_ID (Job Suggestions only; falls back to TRACKER_ID) */
+function trackerIdFor(which) { return which === 'suggest' ? (prop('SUGGEST_TRACKER_ID') || prop('TRACKER_ID')) : prop('TRACKER_ID'); }
+/** Opens a tracker. Called ONLY by readTrackerTab and appendTrackerRow right below. */
+function trackerBook(which) {
+  const id = trackerIdFor(which);
+  if (!id) throw new Error((which === 'suggest' ? 'SUGGEST_TRACKER_ID / ' : '') + 'TRACKER_ID is not set');
   if (trackerOpened.indexOf(id) === -1) {
     trackerOpened.push(id);
     const seen = prop('TRACKERS_OPENED').split(',').filter(Boolean);
@@ -98,18 +106,21 @@ function trackerBook() {
   }
   return SpreadsheetApp.openById(id);
 }
+/** The only tabs Floor 1 may read in the Job Suggestions tracker ("already in the tracker" check). */
+const SUGGEST_READ_TABS = ['Work Orders', 'Finished'];
 /** Read door. Returns plain values; no Range or Sheet object ever leaves. optional: a missing tab gives [] ("Finished" is being added). */
-function readTrackerTab(tab, optional) {
-  const book = trackerBook();
+function readTrackerTab(tab, optional, which) {
+  if (which === 'suggest' && tab !== null && SUGGEST_READ_TABS.indexOf(tab) === -1) throw new Error('Floor 1 may not read the Job Suggestions tracker tab: ' + tab);
+  const book = trackerBook(which);
   if (tab === null) return String(book.getName());               // title only (setup log)
   const sh = book.getSheetByName(tab);
   if (!sh) { if (optional) return []; throw new Error('Tracker tab missing: ' + tab); }
   return sh.getDataRange().getDisplayValues().map(r => r.slice());
 }
 const APPEND_TABS = ['GC Reports', 'Job Suggestions'];
-/** The ONLY write to the tracker (hard rule 1, two exceptions: sections 7b and 7c): append ONE new row, columns A to I,
- *  to "GC Reports" or "Job Suggestions". It never edits or deletes a row, never writes columns J-K (the Full Turns bot
- *  fills those) and can never touch Work Orders, Finished or any other tab. */
+/** The ONLY write to a tracker (hard rule 1, two exceptions: sections 7b and 7c): append ONE new row, columns A to I,
+ *  to "GC Reports" (TRACKER_ID) or "Job Suggestions" (SUGGEST_TRACKER_ID). It never edits or deletes a row, never writes
+ *  columns J-K (the Full Turns bot fills those) and can never touch Work Orders, Finished or any other tab. */
 function appendTrackerRow(tab, cells) {
   if (APPEND_TABS.indexOf(tab) === -1) throw new Error('Floor 1 may not write the tracker tab: ' + tab);
   const row = (cells || []).slice(0, 9).map(v => {
@@ -117,7 +128,7 @@ function appendTrackerRow(tab, cells) {
     return /^[=+@]/.test(s) || /^-./.test(s) ? "'" + s : s;          // never a formula
   });
   while (row.length < 9) row.push('');
-  const sh = trackerBook().getSheetByName(tab);
+  const sh = trackerBook(tab === 'Job Suggestions' ? 'suggest' : '').getSheetByName(tab);
   if (!sh) return false;
   sh.appendRow(row);
   return true;
@@ -292,9 +303,10 @@ function personName(n) { const s = String(n || '').trim().replace(/\s+/g, ' '); 
 /** "WO 4985-1", or for a row with no WO yet: "the Cleaning job at 8835 Fontana Ln" */
 function label(j) { return j.wo !== '-' ? 'WO ' + j.wo : 'the ' + (j.trade || 'unnamed') + ' job' + (j.street ? ' at ' + j.street : ''); }
 
-/** Work Orders AND Finished (a job moving between them is the same job). Key = WO + Client; "-" rows: Client + Address + Trade. */
-function trackerJobs() {
-  const tabs = [['Work Orders', readTrackerTab('Work Orders')], ['Finished', readTrackerTab('Finished', true)]];
+/** Work Orders AND Finished (a job moving between them is the same job). Key = WO + Client; "-" rows: Client + Address + Trade.
+ *  which = 'suggest' reads the Job Suggestions tracker instead (only for the "already in the tracker" check). */
+function trackerJobs(which) {
+  const tabs = [['Work Orders', readTrackerTab('Work Orders', false, which)], ['Finished', readTrackerTab('Finished', true, which)]];
   const byKey = {}, dupes = [];
   tabs.forEach(t => {
     const seenHere = {};
@@ -719,17 +731,33 @@ function repost(wo) {
 }
 
 /* ============================== Job Suggestions (section 7c) ==============================
- * The Email Manager (Claude) never touches the tracker. It writes suggested jobs into the HQ tab
+ * Floor 1's agents never touch the tracker. Every job that is not in the tracker, whatever the source (a client email,
+ * the Office chat, a Square invoice with no work order), is written by an agent into the HQ tab
  * "Job Suggestions Queue": A Time | B Client | C Property Address | D Unit | E Trade | F Scope | G Email link | H From |
  * I Sure | J Sender email | K Gmail thread id | L Status | M Result.
- * This code checks every row and copies it to the tracker's "Job Suggestions" tab (A to I only) through appendTrackerRow. */
+ * No email → G and J are empty and H names the source ("Office chat", "Square #002208").
+ * A "?" anywhere in C, D or E marks a guess: it is removed and Sure becomes "no".
+ * This code checks every row and copies it to the "Job Suggestions" tab (A to I only) of SUGGEST_TRACKER_ID (the real
+ * tracker) through appendTrackerRow. The "already in the tracker" check reads that tracker's Work Orders + Finished.
+ * Adrian's bot then sends the admins ➕ Add / 🚫 Ignore cards; nothing becomes a job without an admin's tap. */
 const TRADES = ['Paint/Punch', 'Cleaning', 'Flooring', 'Refinish', 'Other'];
 const QUEUE_HEAD = ['Time', 'Client', 'Property Address', 'Unit', 'Trade', 'Scope', 'Email link', 'From', 'Sure', 'Sender email', 'Gmail thread id', 'Status', 'Result'];
-const normStreet = a => streetOnly(a).toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
-const normUnit = u => String(u || '').toLowerCase().replace(/^(unit|apt\.?|apartment|#)\s*#?\s*/, '').trim();
-function sameJob(a, b) {                                          // client + street (+ unit) + trade
-  if (String(a.client).trim().toLowerCase() !== String(b.client).trim().toLowerCase()) return false;
-  if (normStreet(a.address) !== normStreet(b.address)) return false;
+/** HQ "Email Log" (one-week accuracy trial, Adrian Dec 12): the Email Manager writes one row per client email it reads. */
+const EMAIL_LOG_HEAD = ['Time', 'Gmail thread id', 'Sender', 'Subject', 'Client', 'Decision', 'Why', 'Queue rows'];
+/** Street words written the same way: "N" = "North", "St" = "Street", "Ave" = "Avenue" ... */
+const STREET_WORDS = { n: 'north', s: 'south', e: 'east', w: 'west', ne: 'northeast', nw: 'northwest', se: 'southeast', sw: 'southwest',
+  st: 'street', str: 'street', ave: 'avenue', av: 'avenue', avn: 'avenue', rd: 'road', dr: 'drive', ln: 'lane', ct: 'court', crt: 'court',
+  blvd: 'boulevard', pl: 'place', cir: 'circle', pkwy: 'parkway', pky: 'parkway', ter: 'terrace', terr: 'terrace', hwy: 'highway',
+  sq: 'square', trl: 'trail', cres: 'crescent', mt: 'mount', ft: 'fort', hts: 'heights', aly: 'alley', expy: 'expressway' };
+/** "125 N. Potomac St" and "125 North Potomac Street" → "125 north potomac street" (case and punctuation ignored). */
+const normStreet = a => streetOnly(a).toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean)
+  .map(w => STREET_WORDS[w] || w).join(' ');
+const normUnit = u => String(u || '').toLowerCase().replace(/\b(unit|apt|apartment|ste|suite)\b/g, ' ').replace(/[^a-z0-9]/g, '');
+/** Same job = same street (+ unit, when both have one) + trade. The client name is NOT compared: Square customers,
+ *  email senders and the tracker spell clients differently ("Joe Garfein" / "Autumn Columbia"), and a job suggested twice
+ *  is worse than the rare same street in two cities (Adrian, Dec 12). */
+function sameJob(a, b) {
+  if (!normStreet(a.address) || normStreet(a.address) !== normStreet(b.address)) return false;
   if (normUnit(a.unit) && normUnit(b.unit) && normUnit(a.unit) !== normUnit(b.unit)) return false;
   return !a.trade || !b.trade || String(a.trade).toLowerCase() === String(b.trade).toLowerCase();
 }
@@ -745,28 +773,44 @@ function cleanScope(scope, allowed) {
   const kept = parts.filter(x => !unsafeReasons(x, allowed).length);
   return { text: kept.join(' ').slice(0, 200), removed: parts.length - kept.length };
 }
-function suggestTick(jobs) {
+/** H From: a first name, "Office chat", or "Square #<invoice number>". */
+function cleanFrom(v) {
+  const t = String(v || '').trim();
+  if (/^office\s+chat$/i.test(t)) return 'Office chat';
+  const sq = t.match(/^square\s*#?\s*(\d{1,8})$/i);
+  if (sq) return 'Square #' + sq[1];
+  return (t.match(/^[A-Za-z][A-Za-z'-]{0,29}/) || [''])[0];
+}
+/** mainJobs: the TRACKER_ID jobs trackerTick already read (reused when both ids are the same tracker). */
+function suggestTick(mainJobs) {
   const sh = HQ().getSheetByName('Job Suggestions Queue');
   if (!sh) return 'no queue';
   const rows = sh.getDataRange().getValues();
   if (!rows.length || String(rows[0][0]) !== 'Time') { sh.getRange(1, 1, 1, QUEUE_HEAD.length).setValues([QUEUE_HEAD]); return 'header'; }
+  const todo = rows.map((r, i) => i).filter(i => i > 0 && (!String(rows[i][11] || '').trim() || String(rows[i][11]).trim() === 'New')
+    && (String(rows[i][2] || '').trim() || String(rows[i][1] || '').trim()));
+  if (!todo.length) return 'nothing new';
+  let jobs;
+  try { jobs = trackerIdFor('suggest') === trackerIdFor('') && mainJobs ? mainJobs : trackerJobs('suggest'); }
+  catch (e) { return 'suggestions tracker unreadable: ' + e.message; }                    // rows stay New, retried next tick
   const all = Object.keys(jobs.byKey).map(k => jobs.byKey[k]);
   let done = 0;
-  for (let i = 1; i < rows.length && done < 20; i++) {
-    const r = rows[i];
-    const status = String(r[11] || '').trim();
-    if (status && status !== 'New') continue;
-    if (!String(r[2] || '').trim() && !String(r[1] || '').trim()) continue;
+  for (let n = 0; n < todo.length && done < 20; n++) {
+    const i = todo[n], r = rows[i];
     done++;
-    const set = (st, why) => { sh.getRange(i + 1, 12, 1, 2).setValues([[st, why]]); audit('Job Suggestion', String(r[2]).slice(0, 60), st, '', why); return st; };
-    const s = { client: String(r[1] || '').replace(/[^A-Za-z0-9 &.,'()-]/g, '').trim().slice(0, 80), address: String(r[2] || '').replace(/\s+/g, ' ').trim().slice(0, 120),
-      unit: /^[A-Za-z0-9 -]{1,10}$/.test(String(r[3] || '').trim()) ? String(r[3]).trim() : '',
-      trade: TRADES.indexOf(String(r[4] || '').trim()) !== -1 ? String(r[4]).trim() : '' };
-    const sender = String(r[9] || '').toLowerCase();
-    if (/@([a-z0-9-]+\.)*appfolio\.(com|us)\b/.test(sender) || /appfolio/i.test(String(r[1]))) { set('Skipped', 'AppFolio email: the Full Turns bot owns it'); continue; }
+    const set = (st, why) => { sh.getRange(i + 1, 12, 1, 2).setValues([[st, why]]); rows[i][11] = st; audit('Job Suggestion', String(r[2]).slice(0, 60), st, '', why); return st; };
+    const raw = k => String(r[k] === null || r[k] === undefined ? '' : r[k]);
+    const guessed = [2, 3, 4].some(k => raw(k).indexOf('?') !== -1);                     // "2B?" = a guessed unit
+    const unitIn = raw(3).replace(/\?/g, '').trim(), tradeIn = raw(4).replace(/\?/g, '').trim();
+    const s = { client: raw(1).replace(/[^A-Za-z0-9 &.,'()-]/g, '').trim().slice(0, 80), address: raw(2).replace(/\?/g, '').replace(/\s+/g, ' ').trim().slice(0, 120),
+      unit: /^[A-Za-z0-9 #-]{1,10}$/.test(unitIn) ? unitIn : '',
+      trade: TRADES.indexOf(tradeIn) !== -1 ? tradeIn : '' };
+    const from = cleanFrom(r[7]);
+    const sender = raw(9).toLowerCase();
+    if (/@([a-z0-9-]+\.)*appfolio\.(com|us)\b/.test(sender) || /appfolio/i.test(raw(1))) { set('Skipped', 'AppFolio email: the Full Turns bot owns it'); continue; }
     const street = streetOnly(s.address);
     if (!/^\d{1,6}[A-Za-z]?\s+[A-Za-z]/.test(street)) {
-      handoff('Task Master', 'Job request by email: no street address', '', 'A client email asked for work but has no street address (' + (s.client || 'client unknown') + '). Ask an admin in HQ.', [s.client]);
+      handoff('Task Master', 'Job suggestion: no street address', '', 'A job suggestion' + (from ? ' (from ' + from + ')' : '') + ' has no street address (' + (s.client || 'client unknown') + '). Ask an admin in HQ for the address, then queue it again.', [s.client, from, digits(from)]);
       set('Blocked', 'No street address: sent to Task Master'); continue;
     }
     if ((s.address.match(/\b\d{1,6}[A-Za-z]?\s+[A-Za-z]{2,}/g) || []).length > 1) {
@@ -774,18 +818,24 @@ function suggestTick(jobs) {
       set('Blocked', 'Two addresses in one row'); continue;
     }
     if (all.some(j => recentOrOpen(j) && sameJob(s, j))) { set('Skipped', 'Already in the tracker'); continue; }
-    const earlier = rows.slice(1, i).some(x => String(x[11]) === 'Sent' && sameJob(s, { client: x[1], address: x[2], unit: x[3], trade: x[4] })
+    const earlier = rows.slice(1, i).some(x => String(x[11]) === 'Sent' && sameJob(s, { client: x[1], address: String(x[2]).replace(/\?/g, ''), unit: String(x[3]).replace(/\?/g, ''), trade: String(x[4]).replace(/\?/g, '') })
       && Date.now() - new Date(x[0]).getTime() < 30 * 86400000);
     if (earlier) { set('Skipped', 'Already suggested'); continue; }
     const scope = cleanScope(r[5], [houseNo({ street: street }), STREET_OK.test(street) ? street : '', s.unit].filter(Boolean).concat(safePhrases()));
-    const link = /^https:\/\/mail\.google\.com\/[^\s"'<>]{1,300}$/.test(String(r[6] || '').trim()) ? String(r[6]).trim() : '';
-    const from = (String(r[7] || '').trim().match(/^[A-Za-z][A-Za-z'-]{0,29}/) || [''])[0];
-    const sure = String(r[8] || '').trim().toLowerCase() === 'yes' ? 'yes' : 'no';
+    const link = /^https:\/\/mail\.google\.com\/[^\s"'<>]{1,300}$/.test(raw(6).trim()) ? raw(6).trim() : '';
+    const unsure = guessed || !s.trade || (unitIn && !s.unit);                             // anything guessed or dropped → not sure
+    const sure = !unsure && raw(8).trim().toLowerCase() === 'yes' ? 'yes' : 'no';
     const ok = appendTrackerRow('Job Suggestions', [fmt(new Date()), s.client, s.address, s.unit, s.trade, scope.text, link, from, sure]);
     if (!ok) { set('New', 'Tracker has no "Job Suggestions" tab yet: will retry'); return 'no tab'; }
-    set('Sent', 'Suggested to the admins' + (scope.removed ? '; ' + scope.removed + ' unsafe part(s) of the scope removed' : ''));
+    set('Sent', 'Suggested to the admins' + (sure === 'no' && raw(8).trim().toLowerCase() === 'yes' ? ' (Sure set to no: guessed or unclear field)' : '') + (scope.removed ? '; ' + scope.removed + ' unsafe part(s) of the scope removed' : ''));
   }
   return 'ok';
+}
+/** HQ tabs the agents write for Job Suggestions; created with their header if missing (setup()). */
+function ensureHqTab(name, head) {
+  const sh = HQ().getSheetByName(name) || HQ().insertSheet(name);
+  if (String(sh.getRange(1, 1).getValue()) !== head[0]) sh.getRange(1, 1, 1, head.length).setValues([head]);
+  return name;
 }
 
 /* ============================== outbox ============================== */
@@ -1073,7 +1123,8 @@ function rememberNamedJob(m, inGroup) {
   if (waiting.length) fileToJob(x, waiting, who);
 }
 
-/** Run once from the editor. Logs which tracker and group are set, and every tracker id ever opened (test 17). */
+/** Run once from the editor. Logs both trackers and the group, and every tracker id ever opened (test 17: the test copy
+ *  and, once SUGGEST_TRACKER_ID is set, the real tracker; nothing else). */
 function setup() {
   HQ().getName(); DriveApp.getRootFolder();
   const p = P();
@@ -1081,7 +1132,9 @@ function setup() {
   if (!prop('UPLOAD_FOLDER_ID')) p.setProperty('UPLOAD_FOLDER_ID', '1fQdUn7freAuZ4HL6Q83QHEycQzDnk2de');
   p.setProperty('RESNAPSHOT', 'setup() run');                      // a restart: the first tick is a silent snapshot
   if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'trackerTick')) ScriptApp.newTrigger('trackerTick').timeBased().everyMinutes(1).create();
-  Logger.log('TRACKER_ID: ' + (prop('TRACKER_ID') || '(not set)') + (prop('TRACKER_ID') ? ' = "' + readTrackerTab(null) + '"' : ''));
+  Logger.log('TRACKER_ID (everything: tracker reads, posts, GC Reports, board fill): ' + (prop('TRACKER_ID') || '(not set)') + (prop('TRACKER_ID') ? ' = "' + readTrackerTab(null) + '"' : ''));
+  Logger.log('SUGGEST_TRACKER_ID (Job Suggestions only: append A-I; read Work Orders + Finished): ' + (prop('SUGGEST_TRACKER_ID') ? prop('SUGGEST_TRACKER_ID') + ' = "' + readTrackerTab(null, false, 'suggest') + '"' : '(not set: suggestions go to TRACKER_ID)'));
+  Logger.log('HQ tabs ready: ' + ensureHqTab('Job Suggestions Queue', QUEUE_HEAD) + ', ' + ensureHqTab('Email Log', EMAIL_LOG_HEAD));
   Logger.log('GROUP_ID: ' + (prop('GROUP_ID') || '(not set)') + ' | ADMINS: ' + Object.values(admins()).join(', ') + ' | Posting: ' + postingMode());
   Logger.log('Trackers ever opened by this script: ' + (prop('TRACKERS_OPENED') || 'none'));
   Logger.log('SCRIPT_KEY for Railway: ' + prop('SCRIPT_KEY'));

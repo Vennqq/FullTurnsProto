@@ -52,7 +52,8 @@ export const HQ_WO_HEAD = ['WO#', 'Client', 'Property Address', 'Unit', 'Scope o
 export const HQC = { wo: 0, client: 1, address: 2, unit: 3, started: 7, finished: 8, workers: 9, status: 10, docs: 11, folder: 15, updated: 20, by: 21, suggest: 22 };
 export function hqRow(f) { const r = Array(22).fill(''); for (const [k, v] of Object.entries(f)) r[HQC[k]] = v; return r; }
 
-export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMINS, group = GROUP, finished = true, hqWorkOrders } = {}) {
+/** suggest: true sets SUGGEST_TRACKER_ID = the real tracker (a second fake book, with a read and write trap). */
+export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMINS, group = GROUP, finished = true, hqWorkOrders, suggest = false } = {}) {
   const config = [['Key', 'Value']];
   if (mode !== null) config.push(['WHATSAPP_POSTING', mode]);
   if (safePhrases) config.push(['SAFE_PHRASES', safePhrases]);
@@ -76,16 +77,26 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
     'Job Suggestions': [['Time', 'Client', 'Property Address', 'Unit', 'Trade', 'Scope', 'Email link', 'From', 'Sure', 'Bot status', 'Bot time']],
   });
   if (finished) tr.tabs['Finished'] = new Sheet('Finished', [WO_HEAD]);
+  // the REAL tracker: same tabs; Floor 1 may only read Work Orders + Finished and append to Job Suggestions there
+  const real = new Book({ 'Work Orders': [WO_HEAD], 'Finished': [WO_HEAD],
+    'Workers': [['Worker', 'Trade', 'WhatsApp / Phone', 'Active']], 'Bot Log': [['Time', 'Source', 'WO #', 'Client', 'What happened', 'Details']],
+    'GC Reports': [['Time', 'Worker', 'Report', 'WO #', 'Client', 'Property Address', 'Unit', 'Sure', 'Said', 'Bot status', 'Bot time']],
+    'Job Suggestions': [['Time', 'Client', 'Property Address', 'Unit', 'Trade', 'Scope', 'Email link', 'From', 'Sure', 'Bot status', 'Bot time']] });
+  const realTabsUsed = [];
+  const realGet = real.getSheetByName.bind(real);
+  real.getSheetByName = n => { if (realTabsUsed.indexOf(n) === -1) realTabsUsed.push(n); return realGet(n); };
   const opened = [], trackerWrites = [];
-  for (const sh of Object.values(tr.tabs)) {                     // trap: any write to the tracker is recorded...
-    const real = sh.appendRow.bind(sh);                          // ...except appending ONE 9-cell row (A to I) to GC Reports / Job Suggestions
-    sh.appendRow = r => ((sh.name === 'GC Reports' || sh.name === 'Job Suggestions') && r.length === 9 && r.every(v => typeof v === 'string')) ? real(r) : trackerWrites.push(sh.name + ': appendRow');
+  for (const sh of [...Object.values(tr.tabs), ...Object.values(real.tabs)]) {                     // trap: any write to the tracker is recorded...
+    const realAppend = sh.appendRow.bind(sh);                          // ...except appending ONE 9-cell row (A to I) to GC Reports / Job Suggestions
+    const book = Object.values(real.tabs).includes(sh) ? 'REAL ' : '';
+    sh.appendRow = r => ((book ? sh.name === 'Job Suggestions' : (sh.name === 'GC Reports' || sh.name === 'Job Suggestions')) && r.length === 9 && r.every(v => typeof v === 'string')) ? realAppend(r) : trackerWrites.push(book + sh.name + ': appendRow');
     const gr = sh.getRange.bind(sh);
-    sh.getRange = (...a) => { const r = gr(...a); return { ...r, setValues: () => trackerWrites.push(sh.name + ': setValues'), setValue: () => trackerWrites.push(sh.name + ': setValue') }; };
+    sh.getRange = (...a) => { const r = gr(...a); return { ...r, setValues: () => trackerWrites.push(book + sh.name + ': setValues'), setValue: () => trackerWrites.push(book + sh.name + ': setValue') }; };
   }
-  const props = { SCRIPT_KEY: 'k', TRACKER_ID: TEST_COPY, GROUP_ID: group,
+  const props = { SCRIPT_KEY: 'k', TRACKER_ID: TEST_COPY, GROUP_ID: group, ...(suggest ? { SUGGEST_TRACKER_ID: REAL_TRACKER } : {}),
     ADMINS: Object.entries(admins).map(([n, p]) => n + ':' + p).join(', ') };
-  let trackerBroken = false;
+  let trackerBroken = false, realBroken = false;
+  const logs = [];
   const pad = n => String(n).padStart(2, '0');
   // fake Drive: files live in folders by id
   const drive = { files: {}, n: 0 };
@@ -97,8 +108,8 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
     SpreadsheetApp: {
       getActive: () => hq,
       openById: id => {
-        if (id === TEST_COPY || id === REAL_TRACKER) { opened.push(id); if (trackerBroken) throw new Error('timeout'); }
-        return id === TEST_COPY ? tr : (id === REAL_TRACKER ? new Book({}) : hq);
+        if (id === TEST_COPY || id === REAL_TRACKER) { opened.push(id); if (trackerBroken || (realBroken && id === REAL_TRACKER)) throw new Error('timeout'); }
+        return id === TEST_COPY ? tr : (id === REAL_TRACKER ? real : hq);
       },
     },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = String(v); } }) },
@@ -106,17 +117,23 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
     Utilities: { formatDate: (d, tz, f) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`.slice(0, f.length > 10 ? 16 : 10), getUuid: () => 'u', newBlob: (data, mime, name) => ({ name, mime }), base64Decode: s => s },
     DriveApp: { getFolderById: id => folderObj(id), createFile: b => mkFile(b, 'root'), getFileById: id => { if (!drive.files[id]) throw new Error('no file'); return drive.files[id]; }, getRootFolder: () => folderObj('root') },
     ContentService: { createTextOutput: t => ({ setMimeType: () => t }), MimeType: { JSON: 'json' } },
+    Logger: { log: m => logs.push(String(m)) },
+    ScriptApp: { getProjectTriggers: () => [], newTrigger: () => ({ timeBased: () => ({ everyMinutes: () => ({ create: () => {} }) }) }) },
   };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(CODE_PATH, 'utf8') +
-    '\n;globalThis.__api = { incoming, outbox, trackerTick, gate, unsafeReasons, postingMode, syncMembers, streetOnly, appendTrackerRow, setStatus, markSent };', ctx);
+    '\n;globalThis.__api = { incoming, outbox, trackerTick, gate, unsafeReasons, postingMode, syncMembers, streetOnly, appendTrackerRow, setStatus, markSent, readTrackerTab, setup };', ctx);
   const api = ctx.__api;
   const cols = { wo: 0, client: 2, address: 3, unit: 4, scope: 5, trade: 6, worker: 7, status: 9, scheduled: 10, completed: 11, notes: 15, botNotes: 16 };
   const wo = tr.getSheetByName('Work Orders').rows;
   const fin = () => tr.getSheetByName('Finished').rows;
   let n = 0;
   const env = {
-    api, hq, tr, props, opened, trackerWrites, drive,
+    api, hq, tr, real, realTabsUsed, props, opened, trackerWrites, drive,
+    logs, breakReal: v => { realBroken = v; },
+    realSuggestions: () => real.tabs['Job Suggestions'].rows.slice(1),
+    /** add a row to the REAL tracker's Work Orders (or Finished) */
+    addRealRow: (f, tab = 'Work Orders') => { const r = Array(17).fill(''); for (const [k, v] of Object.entries(f)) r[cols[k]] = v; real.tabs[tab].rows.push(r); },
     hqWO: () => hq.getSheetByName('Work Orders').rows,
     inFolder: id => Object.values(drive.files).filter(f => f.folder === id),
     /** a message sent straight to the bot (not the group) */
@@ -142,7 +159,7 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
     queueRows: () => hq.getSheetByName('Job Suggestions Queue').rows.slice(1),
     /** what the Email Manager writes into HQ "Job Suggestions Queue" */
     queue: f => hq.getSheetByName('Job Suggestions Queue').rows.push([f.time || '2026-12-10 10:00', f.client || '', f.address || '', f.unit || '', f.trade || '', f.scope || '',
-      f.link || 'https://mail.google.com/mail/u/0/#inbox/abc123', f.from || '', f.sure || 'yes', f.sender || '', f.thread || 't1', 'New', '']),
+      f.link === undefined ? 'https://mail.google.com/mail/u/0/#inbox/abc123' : f.link, f.from || '', f.sure || 'yes', f.sender || '', f.thread === undefined ? 't1' : f.thread, 'New', '']),
     snapshot: () => JSON.stringify(Object.fromEntries(Object.entries(tr.tabs).filter(([k]) => k !== 'GC Reports' && k !== 'Job Suggestions').map(([k, v]) => [k, v.rows]))),
     tick: () => api.trackerTick(),
     settle: () => { api.trackerTick(); return api.trackerTick(); },     // a change must be seen on two reads
