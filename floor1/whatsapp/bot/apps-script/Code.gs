@@ -283,7 +283,7 @@ function streetOnly(addr) {
 function houseNo(j) { return (String(j.street || '').match(/^\d+/) || [''])[0]; }
 function namesOf(field) { return String(field || '').split(/\s*(?:&|,|\/|\band\b)\s*/i).map(s => s.trim()).filter(Boolean); }
 /** "WO 4985-1", or for a row with no WO yet: "the Cleaning job at 8835 Fontana Ln" */
-function label(j) { return j.wo !== '-' ? 'WO ' + j.wo : 'the ' + (j.trade || 'unnamed') + ' job at ' + j.street; }
+function label(j) { return j.wo !== '-' ? 'WO ' + j.wo : 'the ' + (j.trade || 'unnamed') + ' job' + (j.street ? ' at ' + j.street : ''); }
 
 /** Work Orders AND Finished (a job moving between them is the same job). Key = WO + Client; "-" rows: Client + Address + Trade. */
 function trackerJobs() {
@@ -436,7 +436,7 @@ function act(before, j, ctx) {
   const b = before || { worker: '', status: '', state: '', scheduled: '', link: '', told: '' };
   const notes = [];
   const ref = j.wo !== '-' ? j.wo : '';
-  const facts = (j.wo !== '-' ? 'WO ' + j.wo : (j.trade || 'Unnamed') + ' step with no WO yet') + ' (' + j.client + ', ' + j.street + ')';
+  const facts = (j.wo !== '-' ? 'WO ' + j.wo : (j.trade || 'Unnamed') + ' step with no WO yet') + ' (' + [j.client, j.street || 'no address yet'].filter(Boolean).join(', ') + ')';
   const allowed = [j.wo, houseNo(j), STREET_OK.test(j.street) ? j.street : '', j.client, j.trade, j.worker, b.worker, j.status]
     .concat(String(j.scheduled + ' ' + (b.scheduled || '')).match(/\d+/g) || []);
   const ho = (to, type, text) => { handoff(to, type, ref, text, allowed); notes.push(to + ': ' + type); };
@@ -522,7 +522,7 @@ function buildPosts(before, j, ctx) {
   const posts = [];
   const wo = j.wo !== '-' ? j.wo : '';
   const lab = label(j);
-  const where = j.street + '. Photos: ' + (j.link || 'not added yet') + '.';
+  const where = (j.street ? j.street + '. ' : '') + 'Photos: ' + (j.link || 'not added yet') + '.';   // no address yet: post without the street, don't block (Adrian, Dec 11)
   const allowed = [wo, houseNo(j)].concat(STREET_OK.test(j.street) ? [j.street] : [], /^[A-Za-z][A-Za-z /&-]{0,30}$/.test(j.trade) ? [j.trade] : []).filter(Boolean);
   const mk = (kind, text, mentions) => ({ kind: kind, text: text, wo: wo, allowed: allowed, mentions: mentions,
     why: 'Tracker: ' + lab + ' ' + kind, check: { key: j.key, wo: j.wo, worker: j.worker } });
@@ -550,7 +550,7 @@ function buildPosts(before, j, ctx) {
     if (removed.length) { const o = tag(removed); posts.push(mk(kept.length ? 'worker removed' : 'unassigned', o.text + ' you\'re off ' + lab + ', don\'t go.', o.mentions)); }
     if (added.length) {
       const n = tag(added);
-      posts.push(mk('worker added', n.text + ' joins ' + (wo ? 'WO ' + wo : 'the ' + (j.trade || 'unnamed') + ' job') + ' with ' + kept.join(' & ') + ': ' + j.street + '.', n.mentions));
+      posts.push(mk('worker added', n.text + ' joins ' + (wo ? 'WO ' + wo : 'the ' + (j.trade || 'unnamed') + ' job') + ' with ' + kept.join(' & ') + (j.street ? ': ' + j.street : '') + '.', n.mentions));
     }
   }
   return { posts: posts, told: target.join(' & ') };

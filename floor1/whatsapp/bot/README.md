@@ -48,4 +48,4 @@ Unofficial WhatsApp client (Baileys): WhatsApp may ban the number. Keep volume l
 | Changes needed in the tracker → Handoff to an admin | `act()` |
 
 ## Tests
-`npm test` runs the spec's 27 cases, the 4 anti-spam cases (plus a dropped-send check) and 9 extra checks against a fake TEST COPY (41 tests). Last run: `test/LAST_RUN.txt`.
+`npm test` runs the spec's 27 cases, the 4 anti-spam cases (plus a dropped-send check) and 9 extra checks against a fake TEST COPY (42 tests, incl. a job with no address yet). Last run: `test/LAST_RUN.txt`.

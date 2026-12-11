@@ -288,6 +288,19 @@ test('Anti-spam 5. A failed send is logged and dropped (never resent); a row not
   assert.ok(env.audit().some(a => a[4] === 'Dropped (too late to send)'));
 });
 
+test('Empty Property Address (e.g. 641-1) → posted without the street, not blocked', () => {
+  const env = fresh();
+  const i = env.addRow({ wo: '641-1', client: 'Revitalize Homes', status: 'Needs Review' }); env.settle();
+  env.edit(i, { worker: 'Luis', status: 'Assigned' }); env.settle();
+  env.edit(i, { worker: 'Luis & Bryan' }); env.settle();
+  const k = env.addRow({ wo: '-', client: 'Revitalize Homes', trade: 'Cleaning', status: 'Needs Assignment' }); env.settle();
+  env.edit(k, { worker: 'Joseffa', status: 'Assigned' }); env.settle();
+  env.edit(k, { status: 'Cancelled' }); env.settle();
+  assert.deepEqual(env.posts(), ['@Luis new job WO 641-1: Photos: not added yet.', '@Bryan joins WO 641-1 with Luis.',
+    '@Joseffa new job, Cleaning: Photos: not added yet.', '@Joseffa the Cleaning job is CANCELLED, don\'t go.']);
+  assert.equal(env.flags().length, 0);
+});
+
 /* ---------- the other code checks ---------- */
 
 test('First run remembers everything silently; DRY_RUN is the default and only writes the Audit Log', () => {
