@@ -386,6 +386,16 @@ test('Final filter: blocks each forbidden kind; allows WO #, house number, plain
   assert.equal(sp.api.gate({ kind: 't', text: 'Key Hwy is closed today.', wo: '', allowed: [], mentions: [], why: 't' }), 'queued');
 });
 
+test('index.js drops every chat except GROUP_ID before anything reaches the sheet; without GROUP_ID it only logs group ids + names', () => {
+  const src = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+  const on = src.slice(src.indexOf('async function onMessage'), src.indexOf('/* ---------------- outbox'));
+  const gate = on.indexOf("if (chat !== GROUP_ID) return;");
+  assert.ok(gate > 0 && on.indexOf('if (!GROUP_SET) { await noteGroup(chat); return; }') < gate);
+  for (const later of ['unwrap(msg)', 'downloadMediaMessage', "script('incoming'"]) assert.ok(on.indexOf(later) > gate, later + ' must come after the group check');
+  const note = src.slice(src.indexOf('async function noteGroup'), src.indexOf('async function listGroups'));
+  assert.ok(!/msg|text|download|script\(/.test(note), 'noteGroup logs only the group id and name');
+});
+
 test('Code.gs and safety.js have the identical filter', () => {
   const pick = s => s.slice(s.indexOf('DRIVE_LINK = '), s.indexOf('return reasons;')).replace(/export /g, '');
   const gs = fs.readFileSync(CODE_PATH, 'utf8'), js = fs.readFileSync(new URL('../safety.js', import.meta.url), 'utf8');

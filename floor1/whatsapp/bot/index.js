@@ -83,11 +83,34 @@ function describe(m) {
   return null;
 }
 
+/* ---------------- finding the group while GROUP_ID is not set ---------------- */
+const GROUP_SET = /^\d{5,30}(-\d+)?@g\.us$/.test(GROUP_ID);
+const groupsLogged = new Set();
+/** Logs a group's id and name once (never text, sender or media). Ignores DMs. */
+async function noteGroup(chat) {
+  if (!isJidGroup(chat) || groupsLogged.has(chat)) return;
+  groupsLogged.add(chat);
+  let name = '';
+  try { name = (await sock.groupMetadata(chat)).subject || ''; } catch {}
+  log.info({ group: chat, name }, 'GROUP_ID not set: group seen (put this id in GROUP_ID if it is the Floor 1 group)');
+}
+async function listGroups() {
+  try {
+    const all = await sock.groupFetchAllParticipating();
+    for (const g of Object.values(all || {})) { groupsLogged.add(g.id); log.info({ group: g.id, name: g.subject || '' }, 'GROUP_ID not set: this number is in group'); }
+  } catch (e) { log.error({ err: e.message }, 'could not list groups'); }
+}
+
 /* ---------------- incoming ---------------- */
 async function onMessage(msg) {
   if (!msg.message || msg.key.fromMe) return;
   const chat = msg.key.remoteJid;
   if (!chat || chat === 'status@broadcast' || chat.endsWith('@newsletter')) return;
+
+  // ONE group only, checked FIRST: every other chat (DMs, other groups) is dropped here, before anything
+  // reaches the sheet. No Inbox row, no media download, no Drive file.
+  if (!GROUP_SET) { await noteGroup(chat); return; }   // GROUP_ID not set yet: log group id + name only
+  if (chat !== GROUP_ID) return;
 
   const m = unwrap(msg);
   const d = describe(m);
@@ -201,7 +224,7 @@ async function start() {
       status = 'connected'; lastQr = ''; pairCode = '';
       log.info('WhatsApp connected');
       script('status', { status: 'connected' }).catch(() => {});
-      syncMembers();
+      if (GROUP_SET) syncMembers(); else listGroups();
     }
     if (u.connection === 'close') {
       const code = u.lastDisconnect?.error?.output?.statusCode;

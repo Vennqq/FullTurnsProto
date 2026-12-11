@@ -36,7 +36,7 @@ Unofficial WhatsApp client (Baileys): WhatsApp may ban the number. Keep volume l
 | Fixed templates only: new job, reassigned, unassigned, 2nd worker joins, one worker off, cancelled, done | `buildPosts()` |
 | Two reads must agree before acting; no change = no post | `trackerTick()` |
 | Final filter (codes, keys, passwords, phones, emails, money, 4–6 digit numbers, non-Drive links) | `unsafeReasons()` in Code.gs and identical `safety.js` before sending |
-| One group only; the bot answers only there, only when tagged or replied to | `incoming()`, `index.js` |
+| One group only: `index.js` drops every other chat (DMs, other groups) before anything reaches the sheet (no Inbox row, no media); without GROUP_ID it only logs group ids + names. The bot answers only there, only when tagged or replied to | `onMessage()` in `index.js`, `incoming()` |
 | Only admins (by phone or LID) can command: `post <WO #>`, `handoff <note>`, `whoami` | `groupMessage()` |
 | Worker must be one exact active match in Workers, else admin tagged, no guess | `tagsFor()` |
 | Audit Log for each post / dry run, Red Flag for each block | `gate()`, `markSent()` |
