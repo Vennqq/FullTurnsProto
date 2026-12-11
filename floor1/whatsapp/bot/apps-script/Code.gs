@@ -755,6 +755,7 @@ function outbox() {
   const rows = sh.getDataRange().getValues();
   const out = [];
   const cutoff = Date.now() - STALE_SEND_MINUTES * 60 * 1000;
+  let dropped = 0;
   for (let i = 1; i < rows.length && out.length < MAX_POSTS_PER_RUN; i++) {
     const r = rows[i];
     if (r[7] !== 'Auto (safety-checked)' || r[8] !== 'Waiting') continue;
@@ -762,6 +763,7 @@ function outbox() {
     if (made) {                                                     // never send late (bot was down): drop, don't save it up
       sh.getRange(i + 1, 9, 1, 4).setValues([['Dropped', '', '', 'Not sent within ' + STALE_SEND_MINUTES + ' minutes; dropped, never resent']]);
       audit('WhatsApp', '', 'Dropped (too late to send)', '', 'Outbox row ' + (i + 1));
+      dropped++;
       continue;
     }
     const to = String(r[2]).replace(/^'/, '');
@@ -775,6 +777,7 @@ function outbox() {
     sh.getRange(i + 1, 9).setValue('Sending');
     out.push({ row: i + 1, to: group, text: String(r[4]), mentions: extra.mentions || [], allowed: extra.allowed || [] });
   }
+  if (dropped) redFlag('WhatsApp send dropped (too late)', '', dropped + ' Outbox row(s) were not sent within ' + STALE_SEND_MINUTES + ' minutes (bot down?). Dropped, never sent later. See Audit Log.', 'Medium');
   return { rows: out, group: group };
 }
 function markSent(d) {

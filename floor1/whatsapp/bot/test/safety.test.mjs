@@ -286,6 +286,7 @@ test('Anti-spam 5. A failed send is logged and dropped (never resent); a row not
   assert.deepEqual(plain(env.api.outbox().rows), []);
   assert.equal(env.outboxRows()[1][8], 'Dropped');
   assert.ok(env.audit().some(a => a[4] === 'Dropped (too late to send)'));
+  assert.equal(env.flags().filter(f => f[1] === 'WhatsApp send dropped (too late)').length, 1);
 });
 
 test('Empty Property Address (e.g. 641-1) → posted without the street, not blocked', () => {
