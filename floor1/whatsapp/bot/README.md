@@ -41,7 +41,11 @@ Unofficial WhatsApp client (Baileys): WhatsApp may ban the number. Keep volume l
 | Worker must be one exact active match in Workers, else admin tagged, no guess | `tagsFor()` |
 | Audit Log for each post / dry run, Red Flag for each block | `gate()`, `markSent()` |
 | Max 20 posts an hour, one admin alert; one admin tag per WO per hour | `gate()`, `adminTag()` |
+| No floods: first run and every restart (bot restart, `setup()`, new TRACKER_ID, no run for 15+ min) = silent snapshot, 0 posts | `snapshotReason()`, `trackerTick()` |
+| No catch-up: a new group member or a new number in Workers column C never triggers old posts | `trackerTick()` (posts only on tracker changes) |
+| A failed send is logged and dropped; an Outbox row not sent within 10 minutes is dropped, never sent late | `markSent()`, `outbox()` |
+| More than 5 posts in one run = none sent, High Red Flag, HQ Config `WHATSAPP_HOLD` set; nothing posts until an admin clears that cell | `flushRun()`, `gate()` |
 | Changes needed in the tracker → Handoff to an admin | `act()` |
 
 ## Tests
-`npm test` runs the spec's 27 cases plus 9 extra checks against a fake TEST COPY (36 tests). Last run: `test/LAST_RUN.txt`.
+`npm test` runs the spec's 27 cases, the 4 anti-spam cases (plus a dropped-send check) and 9 extra checks against a fake TEST COPY (41 tests). Last run: `test/LAST_RUN.txt`.

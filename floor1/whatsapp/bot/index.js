@@ -239,6 +239,9 @@ http.createServer(async (req, res) => {
 }).listen(PORT, () => log.info('web on ' + PORT));
 
 if (!SCRIPT_URL || !SCRIPT_KEY) { log.error('Set SCRIPT_URL and SCRIPT_KEY'); }
+// A restart: the sheet takes a fresh silent snapshot of the tracker (no posts for jobs already there) and
+// drops any Outbox row older than 10 minutes. A failed send is reported once and never retried.
+script('status', { status: 'started' }).catch(e => log.error({ err: e.message }, 'could not report restart'));
 start();
 setInterval(() => sendOutbox().catch(e => log.error(e, 'outbox')), OUTBOX_EVERY_MS);
 setInterval(() => syncMembers(), 60 * 60 * 1000);   // hourly: who is in the group (phone + hidden @lid ids)

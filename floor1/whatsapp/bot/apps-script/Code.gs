@@ -12,6 +12,9 @@
  *  - One group only (Script Property GROUP_ID, must equal Railway GROUP_ID). Never a DM.
  *  - Only admins (Script Property ADMINS, matched by phone or by WhatsApp's hidden @lid id) can give commands.
  *  - 20 posts an hour, kill switch HQ Config WHATSAPP_POSTING = OFF | DRY_RUN | ON (missing = DRY_RUN, other = OFF).
+ *  - NO FLOODS: on the first run and every restart a silent snapshot (nothing posted for jobs already there); no catch-up
+ *    for new group members or new Workers numbers; a failed or late send is dropped, never resent; more than
+ *    MAX_POSTS_PER_RUN posts in one run = none sent, Red Flag, and HQ Config WHATSAPP_HOLD is set until an admin clears it.
  *
  * Script Properties (Project Settings > Script properties):
  *  TRACKER_ID   the tracker to read. Use the TRACKER TEST COPY first, the real one only at go-live.
@@ -25,6 +28,9 @@ const TZ = 'America/New_York';
 const HQ_ID = '1LrDMPeFNaXe7nHtgZjwxiE0jsHE_gxLsG0GpMmuRpA8';
 const ACTOR = 'WhatsApp Manager';
 const MAX_POSTS_PER_HOUR = 20;
+const MAX_POSTS_PER_RUN = 5;         // more than this in one tracker run = send none, Red Flag, hold for a human
+const STALE_SEND_MINUTES = 10;       // an Outbox row not sent within this time is dropped, never sent late
+const RESNAPSHOT_GAP_MINUTES = 15;   // trackerTick silent this long (paused, trigger removed, outage) = restart = new snapshot
 const STATUSES = ['Needs Assignment', 'Needs Review', 'Assigned', 'Waiting', 'Scheduled', 'In Progress', 'Completed', 'Invoiced', 'Paid', 'Cancelled'];
 const P = () => PropertiesService.getScriptProperties();
 const prop = k => String(P().getProperty(k) || '').trim();
@@ -203,9 +209,13 @@ function adminTag(wo) {
 
 /* ============================== the gate ============================== */
 /** post = { kind, text, wo, allowed, mentions, why, check:{key, worker}?, system? } */
+let runBuffer = null;                                              // set by trackerTick: posts of one run are counted before any is sent
+function holdReason() { return String(configValue('WHATSAPP_HOLD') || '').trim(); }
 function gate(post) {
+  if (runBuffer) { runBuffer.push(post); return 'counted'; }
   const mode = postingMode();
   if (mode === 'OFF') { audit('WhatsApp', post.wo, 'Not sent (WHATSAPP_POSTING is OFF)', '', post.why); return 'off'; }
+  if (holdReason()) { audit('WhatsApp', post.wo, 'Not sent (WHATSAPP_HOLD is set, waiting for an admin)', '', post.why); return 'hold'; }
   if (post.check) {                                                // re-check against the tracker right now
     let j = null;
     try { j = trackerJobs().byKey[post.check.key]; } catch (e) { j = null; }
@@ -340,13 +350,19 @@ function trackerTick() {
     let jobs, workers;
     try { jobs = trackerJobs(); workers = trackerWorkers(); } catch (e) { return 'tracker unreadable: ' + e.message; }   // do nothing this tick
     const rec = loadRecord();
-    if (!P().getProperty('SEEDED')) {                                 // first run ever: remember silently
+    const why = snapshotReason();
+    P().setProperty('LAST_TICK', String(Date.now()));
+    if (why) {                                                        // first run or restart: remember silently, post nothing
       Object.keys(jobs.byKey).forEach(k => {
         const j = jobs.byKey[k];
-        saveRec(rec, k, Object.assign({}, j, { told: targetTold(j, namesOf(j.worker)).join(' & ') }), null, 'Remembered on first run');
+        saveRec(rec, k, Object.assign({}, j, { told: targetTold(j, namesOf(j.worker)).join(' & ') }), null, 'Snapshot: ' + why);
       });
+      Object.keys(rec.map).forEach(k => { if (!jobs.byKey[k] && (rec.map[k].confirmed || rec.map[k].pending)) saveRec(rec, k, null, null, 'Cleared by snapshot: ' + why); });
       P().setProperty('SEEDED', String(Date.now()));
+      P().setProperty('SEEDED_TRACKER', prop('TRACKER_ID'));
+      P().setProperty('RESNAPSHOT', '');
       P().setProperty('DUPES_LAST', JSON.stringify(jobs.dupes));
+      audit('WhatsApp', '', 'Snapshot taken, nothing posted', String(Object.keys(jobs.byKey).length) + ' jobs', why);
       suggestTick(jobs);
       return 'seeded';
     }
@@ -359,6 +375,7 @@ function trackerTick() {
     });
     P().setProperty('DUPES_LAST', JSON.stringify(jobs.dupes));
     const ctx = { workers: workers };
+    runBuffer = [];                                                   // every post this run waits here until the count is known
     Object.keys(jobs.byKey).forEach(k => {
       const now = jobs.byKey[k], e = rec.map[k];
       const confirmed = e && e.confirmed;
@@ -378,9 +395,40 @@ function trackerTick() {
       redFlag('job row missing', c.wo, (c.wo !== '-' ? 'WO ' + c.wo : 'The ' + (c.trade || 'unnamed') + ' job with no WO #') + ' (' + c.client + ', ' + c.street + ') is in neither Work Orders nor Finished. Nothing was posted.', 'Medium');
       saveRec(rec, k, Object.assign({}, c, { state: 'missing' }), null, 'Row missing: Red Flag');
     });
+    const sent = flushRun();
     suggestTick(jobs);
-    return 'ok';
-  } finally { lock.releaseLock(); }
+    return sent === 'burst blocked' ? sent : 'ok';
+  } finally { runBuffer = null; lock.releaseLock(); }
+}
+/** Why the next tick must be a silent snapshot ('' = no snapshot): first run, setup() run, bot restarted, a different tracker, or a long gap. */
+function snapshotReason() {
+  if (!P().getProperty('SEEDED')) return 'first run';
+  if (prop('RESNAPSHOT')) return prop('RESNAPSHOT');
+  if (P().getProperty('SEEDED_TRACKER') && prop('SEEDED_TRACKER') !== prop('TRACKER_ID')) return 'TRACKER_ID changed';
+  const last = Number(P().getProperty('LAST_TICK') || 0);
+  if (last && Date.now() - last > RESNAPSHOT_GAP_MINUTES * 60 * 1000) return 'no run for over ' + RESNAPSHOT_GAP_MINUTES + ' minutes';
+  return '';
+}
+/** Safety cap: more than MAX_POSTS_PER_RUN posts from one run → send NONE, Red Flag, hold until an admin clears WHATSAPP_HOLD. */
+function flushRun() {
+  const posts = runBuffer || [];
+  runBuffer = null;
+  if (posts.length > MAX_POSTS_PER_RUN && postingMode() !== 'OFF') {
+    const why = posts.length + ' messages would have gone out in one run (limit ' + MAX_POSTS_PER_RUN + ')';
+    posts.forEach(p => audit('WhatsApp', p.wo, 'Not sent (burst cap)', '', why + '. ' + p.why));
+    redFlag('WhatsApp burst blocked', '', why + '. None were sent and posting is on hold. An admin should check the tracker, then clear WHATSAPP_HOLD in HQ Config to resume. Held posts are not sent later.', 'High');
+    setConfig('WHATSAPP_HOLD', 'Burst of ' + posts.length + ' at ' + fmt(new Date()) + '. Clear this cell to resume.',
+      'Set by Floor 1 when more than ' + MAX_POSTS_PER_RUN + ' posts would go out at once. While set, nothing is posted. Only an admin clears it.');
+    return 'burst blocked';
+  }
+  posts.forEach(p => gate(p));
+  return 'ok';
+}
+function setConfig(key, value, note) {
+  const sh = HQ().getSheetByName('Config');
+  const rows = sh.getDataRange().getValues();
+  for (let i = 0; i < rows.length; i++) if (String(rows[i][0]).trim().toUpperCase() === key) { sh.getRange(i + 1, 2).setValue(value); return; }
+  sh.appendRow([key, value, note || '']);
 }
 
 /** One confirmed change → handoffs (section 4) and the posts (section 5). Returns { note, told }. */
@@ -702,13 +750,20 @@ function suggestTick(jobs) {
 /* ============================== outbox ============================== */
 function outbox() {
   const group = prop('GROUP_ID');
-  if (postingMode() !== 'ON' || !/@g\.us$/.test(group)) return { rows: [], group: group };
+  if (postingMode() !== 'ON' || !/@g\.us$/.test(group) || holdReason()) return { rows: [], group: group };
   const sh = HQ().getSheetByName('WhatsApp Outbox');
   const rows = sh.getDataRange().getValues();
   const out = [];
-  for (let i = 1; i < rows.length && out.length < 5; i++) {
+  const cutoff = Date.now() - STALE_SEND_MINUTES * 60 * 1000;
+  for (let i = 1; i < rows.length && out.length < MAX_POSTS_PER_RUN; i++) {
     const r = rows[i];
     if (r[7] !== 'Auto (safety-checked)' || r[8] !== 'Waiting') continue;
+    const made = r[1] instanceof Date ? r[1].getTime() <= cutoff : String(r[1]) <= fmt(new Date(cutoff));
+    if (made) {                                                     // never send late (bot was down): drop, don't save it up
+      sh.getRange(i + 1, 9, 1, 4).setValues([['Dropped', '', '', 'Not sent within ' + STALE_SEND_MINUTES + ' minutes; dropped, never resent']]);
+      audit('WhatsApp', '', 'Dropped (too late to send)', '', 'Outbox row ' + (i + 1));
+      continue;
+    }
     const to = String(r[2]).replace(/^'/, '');
     let extra = {}; try { extra = JSON.parse(r[12] || '{}'); } catch (e) { extra = {}; }
     const reasons = to === group ? unsafeReasons(r[4], extra.allowed) : ['not the Floor 1 group'];
@@ -726,7 +781,7 @@ function markSent(d) {
   const sh = HQ().getSheetByName('WhatsApp Outbox');
   sh.getRange(d.row, 9, 1, 4).setValues([[d.ok ? 'Sent' : 'Failed', d.ok ? fmt(new Date()) : '', d.id || '', d.error || '']]);
   if (d.ok) audit('WhatsApp', '', 'Sent to the Floor 1 group', sh.getRange(d.row, 5).getValue(), 'Outbox row ' + d.row);
-  else redFlag('WhatsApp send failed', '', 'Outbox row ' + d.row + ': ' + (d.error || 'unknown error'), 'Medium');
+  else redFlag('WhatsApp send failed', '', 'Outbox row ' + d.row + ': ' + (d.error || 'unknown error') + '. Dropped, it will not be resent.', 'Medium');
   return { ok: true };
 }
 
@@ -734,6 +789,7 @@ function markSent(d) {
 function setStatus(d) {
   const sh = HQ().getSheetByName('Config');
   const rows = sh.getDataRange().getValues();
+  if (d.status === 'started') P().setProperty('RESNAPSHOT', 'WhatsApp bot restarted');   // restart = silent snapshot, no catch-up
   const val = d.status + ' @ ' + fmt(new Date());
   for (let i = 0; i < rows.length; i++) if (rows[i][0] === 'whatsapp_bot_status') { sh.getRange(i + 1, 2).setValue(val); return; }
   sh.appendRow(['whatsapp_bot_status', val]);
@@ -752,6 +808,7 @@ function setup() {
   const p = P();
   if (!prop('SCRIPT_KEY')) p.setProperty('SCRIPT_KEY', Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, ''));
   if (!prop('UPLOAD_FOLDER_ID')) p.setProperty('UPLOAD_FOLDER_ID', '1fQdUn7freAuZ4HL6Q83QHEycQzDnk2de');
+  p.setProperty('RESNAPSHOT', 'setup() run');                      // a restart: the first tick is a silent snapshot
   if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'trackerTick')) ScriptApp.newTrigger('trackerTick').timeBased().everyMinutes(1).create();
   Logger.log('TRACKER_ID: ' + (prop('TRACKER_ID') || '(not set)') + (prop('TRACKER_ID') ? ' = "' + readTrackerTab(null) + '"' : ''));
   Logger.log('GROUP_ID: ' + (prop('GROUP_ID') || '(not set)') + ' | ADMINS: ' + Object.values(admins()).join(', ') + ' | Posting: ' + postingMode());

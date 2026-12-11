@@ -92,7 +92,7 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
   };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(CODE_PATH, 'utf8') +
-    '\n;globalThis.__api = { incoming, outbox, trackerTick, gate, unsafeReasons, postingMode, syncMembers, streetOnly, appendTrackerRow };', ctx);
+    '\n;globalThis.__api = { incoming, outbox, trackerTick, gate, unsafeReasons, postingMode, syncMembers, streetOnly, appendTrackerRow, setStatus, markSent };', ctx);
   const api = ctx.__api;
   const cols = { wo: 0, client: 2, address: 3, unit: 4, scope: 5, trade: 6, worker: 7, status: 9, scheduled: 10, completed: 11, notes: 15, botNotes: 16 };
   const wo = tr.getSheetByName('Work Orders').rows;
@@ -124,6 +124,8 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
     snapshot: () => JSON.stringify(Object.fromEntries(Object.entries(tr.tabs).filter(([k]) => k !== 'GC Reports' && k !== 'Job Suggestions').map(([k, v]) => [k, v.rows]))),
     tick: () => api.trackerTick(),
     settle: () => { api.trackerTick(); return api.trackerTick(); },     // a change must be seen on two reads
+    config: k => (hq.getSheetByName('Config').rows.find(x => x[0] === k) || [])[1],
+    setConfig: (k, v) => { const c = hq.getSheetByName('Config').rows; const r = c.find(x => x[0] === k); if (r) r[1] = v; else c.push([k, v]); },
     setMode: m => { const c = hq.getSheetByName('Config').rows; const r = c.find(x => x[0] === 'WHATSAPP_POSTING'); if (r) r[1] = m; else c.push(['WHATSAPP_POSTING', m]); },
     /** a group message. from = phone digits or 'NNN@lid'. */
     say: (from, text, extra = {}) => api.incoming({ id: 'm' + (++n), chat: group, isGroup: true, groupName: 'Floor 1 TEST',

@@ -183,14 +183,109 @@ test('14. WHATSAPP_POSTING = OFF → nothing sent', () => {
   on.setMode('ON'); assert.equal(on.api.outbox().rows.length, 1);
 });
 
-test('15. 25 changes at once → stops at 20 for the hour, one admin tag', () => {
+test('15. 25 changes spread over runs (5 a run) → stops at 20 for the hour, one admin tag', () => {
   const env = fresh();
-  for (let i = 1; i <= 25; i++) env.addRow({ wo: `${100 + i}-1`, client: 'A', address: `${i} Oak St`, worker: 'Luis', status: 'Assigned' });
-  env.settle();
+  for (let run = 0; run < 5; run++) {
+    for (let i = 1; i <= 5; i++) env.addRow({ wo: `${100 + run * 5 + i}-1`, client: 'A', address: `${run * 5 + i} Oak St`, worker: 'Luis', status: 'Assigned' });
+    env.settle();
+  }
   const out = env.posts();
   assert.equal(out.filter(t => t.includes('new job')).length, 20);
   assert.deepEqual(out.filter(t => t.includes('reached 20 posts')), ['@Adrian Floor 1 reached 20 posts this hour and paused. See Red Flags in HQ.']);
   assert.equal(env.flags().filter(f => f[1] === 'WhatsApp hourly limit reached').length, 1);
+});
+
+/* ---------- anti-spam rule (Adrian, Dec 11): snapshot, no catch-up, drop failed sends, burst cap ---------- */
+
+test('Anti-spam 1. First run = 0 posts, even with many assigned jobs already in the tracker', () => {
+  const env = makeEnv(); all.push(env);
+  for (let i = 1; i <= 12; i++) env.addRow({ wo: `${200 + i}-1`, client: 'A', address: `${i} Elm St`, worker: 'Luis', status: 'Assigned' });
+  assert.equal(env.tick(), 'seeded');
+  env.settle(); env.settle();
+  assert.equal(env.posts().length, 0);
+  assert.equal(env.handoffs().length, 0);
+  assert.ok(env.audit().some(a => a[4] === 'Snapshot taken, nothing posted' && a[6] === '12 jobs' && a[7] === 'first run'));
+});
+
+test('Anti-spam 2. Restart = 0 posts: bot restart, setup() run, new TRACKER_ID, or a long gap each take a silent snapshot', () => {
+  const env = fresh();
+  const i = withJob(env, { worker: 'Luis', status: 'Assigned' });
+  const p = env.posts().length;
+  // jobs changed while Floor 1 was down, then the bot restarts
+  env.edit(i, { worker: 'Bryan' });
+  for (let k = 1; k <= 8; k++) env.addRow({ wo: `${300 + k}-1`, client: 'A', address: `${k} Pine St`, worker: 'Joseffa', status: 'Assigned' });
+  env.api.setStatus({ status: 'started' });
+  assert.equal(env.tick(), 'seeded');
+  env.settle(); env.settle();
+  assert.equal(env.posts().length, p);
+  // after the snapshot, a real new change posts as normal
+  env.edit(i, { worker: 'Luis' }); env.settle();
+  assert.equal(env.posts().length, p + 1);
+  // setup() / another tracker / no run for 15+ minutes are restarts too
+  env.addRow({ wo: '399-1', client: 'A', address: '9 Fir St', worker: 'Luis', status: 'Assigned' });
+  env.props.RESNAPSHOT = 'setup() run'; assert.equal(env.tick(), 'seeded');
+  env.addRow({ wo: '398-1', client: 'A', address: '8 Fir St', worker: 'Luis', status: 'Assigned' });
+  env.props.SEEDED_TRACKER = 'some-other-copy'; assert.equal(env.tick(), 'seeded');
+  env.addRow({ wo: '397-1', client: 'A', address: '7 Fir St', worker: 'Luis', status: 'Assigned' });
+  env.props.LAST_TICK = String(Date.now() - 16 * 60 * 1000); assert.equal(env.tick(), 'seeded');
+  env.settle(); env.settle();
+  assert.equal(env.posts().length, p + 1);
+  assert.equal(env.flags().length, 0);
+});
+
+test('Anti-spam 3. New member = 0 old posts: a worker who gets a number in Workers column C and joins the group is not caught up', () => {
+  const env = fresh({ workers: [['Luis', 'Paint', '14105550101', 'TRUE'], ['Bryan', 'Paint', '', 'TRUE'], ['Joseffa', 'Cleaning', '14105550103', 'TRUE']] });
+  for (let k = 1; k <= 3; k++) env.addRow({ wo: `${400 + k}-1`, client: 'A', address: `${k} Ash St`, worker: 'Bryan', status: 'Assigned' });
+  env.settle();
+  const p = env.posts().length;                       // the 3 "new job" posts + one "not matched" admin alert
+  assert.equal(p, 4);
+  env.tr.getSheetByName('Workers').rows[2][2] = '14105550777';     // Adrian adds Bryan's number to column C
+  env.api.syncMembers({ group: env.props.GROUP_ID, participants: [{ id: '90000000000777@lid', phoneNumber: '14105550777@s.whatsapp.net' }] });   // and he joins
+  env.settle(); env.settle(); env.settle();
+  assert.equal(env.posts().length, p);
+  env.addRow({ wo: '409-1', client: 'A', address: '9 Ash St', worker: 'Bryan', status: 'Assigned' }); env.settle();   // only new events
+  assert.deepEqual(env.posts().slice(p), ['@Bryan new job WO 409-1: 9 Ash St. Photos: not added yet.']);
+});
+
+test('Anti-spam 4. A 6+ burst in one run = none sent, Red Flag, hold until an admin clears it; held posts never go out later', () => {
+  const env = fresh();
+  for (let k = 1; k <= 6; k++) env.addRow({ wo: `${500 + k}-1`, client: 'A', address: `${k} Birch St`, worker: 'Luis', status: 'Assigned' });
+  env.tick();
+  assert.equal(env.tick(), 'burst blocked');
+  assert.equal(env.posts().length, 0);
+  assert.equal(env.flags().filter(f => f[1] === 'WhatsApp burst blocked' && f[4] === 'High').length, 1);
+  assert.match(env.config('WHATSAPP_HOLD'), /^Burst of 6 at /);
+  assert.equal(env.audit().filter(a => a[4] === 'Not sent (burst cap)').length, 6);
+  const one = env.addRow({ wo: '599-1', client: 'A', address: '9 Birch St', status: 'Needs Assignment' }); env.settle();
+  env.edit(one, { worker: 'Bryan', status: 'Assigned' }); env.settle();      // while on hold: nothing
+  assert.equal(env.posts().length, 0);
+  env.setConfig('WHATSAPP_HOLD', '');                                          // an admin checked and cleared it
+  env.settle(); env.settle();
+  assert.equal(env.posts().length, 0);                                         // no backlog
+  env.edit(one, { worker: 'Luis' }); env.settle();
+  assert.equal(env.posts().length, 1);
+  // exactly 5 in one run is allowed
+  const ok = fresh();
+  for (let k = 1; k <= 5; k++) ok.addRow({ wo: `${600 + k}-1`, client: 'A', address: `${k} Cedar St`, worker: 'Luis', status: 'Assigned' });
+  ok.settle();
+  assert.equal(ok.posts().length, 5);
+  assert.equal(ok.flags().length, 0);
+});
+
+test('Anti-spam 5. A failed send is logged and dropped (never resent); a row not sent within 10 minutes is dropped, not sent late', () => {
+  const env = fresh();
+  const i = withJob(env, { worker: 'Luis', status: 'Assigned' });
+  const batch = env.api.outbox().rows;
+  assert.equal(batch.length, 1);
+  env.api.markSent({ row: batch[0].row, ok: false, error: 'timeout' });
+  assert.equal(env.outboxRows()[0][8], 'Failed');
+  assert.ok(env.flags().some(f => f[1] === 'WhatsApp send failed' && /will not be resent/.test(f[3])));
+  assert.deepEqual(plain(env.api.outbox().rows), []);
+  env.edit(i, { worker: 'Bryan' }); env.settle();                              // queued, but the bot was down for a while
+  env.outboxRows()[1][1] = '2000-01-01 00:00';
+  assert.deepEqual(plain(env.api.outbox().rows), []);
+  assert.equal(env.outboxRows()[1][8], 'Dropped');
+  assert.ok(env.audit().some(a => a[4] === 'Dropped (too late to send)'));
 });
 
 /* ---------- the other code checks ---------- */
