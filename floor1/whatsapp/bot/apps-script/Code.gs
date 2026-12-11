@@ -841,7 +841,9 @@ function saveMedia(m) {
  *                            The board shows "Done? Confirm"; David's click sets Completed. "Not yet" writes "NO|date".
  *  - Photos / videos       ← sent in the Floor 1 group (GROUP_ID) by an admin or a worker: moved into the job's Drive Folder (P),
  *                            Docs Status Missing → Partial. The job comes from the caption (WO # or house number + street),
- *                            or the last job that sender named in the past 30 minutes. Photos that arrive before the
+ *                            or (no caption) the last job that sender named in the past 30 minutes, if it is still open and,
+ *                            for a worker, they are in its Assigned Workers. Only open jobs (not Completed, Invoiced, Past
+ *                            Finished or Cancelled) are matched. Photos that arrive before the
  *                            caption (albums) wait 10 minutes for it.
  * A job is matched only when exactly ONE open HQ row fits; otherwise nothing is written.
  * Switch: HQ Config BOARD_FILL = OFF | DRY_RUN | ON (missing = DRY_RUN, anything else = OFF). DRY_RUN writes only Audit Log rows
@@ -996,23 +998,23 @@ function recall(who) {
 }
 function folderIdOf(url) { return (String(url || '').match(/\/folders\/([A-Za-z0-9_-]{10,})/) || [])[1] || ''; }
 /** Moves the files into the job's Drive Folder; Docs Status Missing → Partial. Returns the note for WhatsApp Inbox. */
-function fileToJob(x, files, who) {
+function fileToJob(x, files, who, how) {
   const fid = folderIdOf(x.r[HQC.folder]);
   if (!fid) return ' | not filed: ' + x.r[HQC.wo] + ' has no Drive Folder';
   const mode = boardMode();
   remember(who, x.r[HQC.wo]);
   if (mode !== 'ON') {
     if (mode === 'DRY_RUN') audit('Work Order', x.r[HQC.wo], 'Would move photos', String(files.length), 'BOARD_FILL dry run. From ' + who.slice(1) + ' in the Floor 1 group; left in WhatsApp Uploads');
-    return ' | not filed (BOARD_FILL ' + mode + '), would go to ' + x.r[HQC.wo];
+    return ' | not filed (BOARD_FILL ' + mode + '), would go to ' + x.r[HQC.wo] + (how ? ' ' + how : '');
   }
   const folder = DriveApp.getFolderById(fid);
   files.forEach(f => f.moveTo(folder));
   const ch = {};
   if (blank(x.r[HQC.docs]) || String(x.r[HQC.docs]).trim() === 'Missing') ch.docs = 'Partial';
   hqSet(x, ch, 'Photos from ' + who.slice(1) + ' in WhatsApp');
-  audit('Work Order', x.r[HQC.wo], 'Photos added', String(files.length), 'From ' + who.slice(1) + ' in WhatsApp, moved into the job\'s Drive folder');
+  audit('Work Order', x.r[HQC.wo], 'Photos added', String(files.length), 'From ' + who.slice(1) + ' in WhatsApp, moved into the job\'s Drive folder' + (how ? ' (' + how + ')' : ''));
   remember(who, x.r[HQC.wo]);
-  return ' | filed in ' + x.r[HQC.wo];
+  return ' | filed in ' + x.r[HQC.wo] + (how ? ' ' + how : '');
 }
 /** Photos waiting for a caption (an album's caption can arrive after its first photos). */
 function takeWaiting(who) {
@@ -1020,25 +1022,35 @@ function takeWaiting(who) {
   P().setProperty(waitKey(who), '[]');
   return list.map(w => { try { return DriveApp.getFileById(w.id); } catch (e) { return null; } }).filter(Boolean);
 }
+/** HQ rows photos and job-naming messages may use: open jobs only (a repeat address must not reach an old job's folder). */
+function hqOpenRows() { return hqRows().filter(x => HQ_DONE.indexOf(String(x.r[HQC.status]).trim()) === -1); }
+/** The remembered job, for a photo with no caption: still open, and a worker must be assigned to it (HQ column J). */
+function recalledJob(who, rows) {
+  const wo = recall(who);
+  if (!wo) return null;
+  const x = rows.filter(y => String(y.r[HQC.wo]).trim() === wo)[0] || null;
+  if (!x) return null;
+  if (who[0] === 'W' && namesOf(x.r[HQC.workers]).indexOf(who.slice(1)) === -1) return null;
+  return x;
+}
 function photoFiling(m, file, inGroup) {
   if (['image', 'video'].indexOf(m.type) === -1) return '';
   const who = photoSender(m, inGroup);
   if (!who) return ' | not filed (not an admin or worker)';
   let rows;
-  try { rows = hqRows(); } catch (e) { return ' | not filed (HQ unreadable)'; }
+  try { rows = hqOpenRows(); } catch (e) { return ' | not filed (HQ unreadable)'; }
   let x = m.text ? hqForText(m.text, rows) : null;
-  if (!x) { const wo = recall(who); if (wo) x = rows.filter(y => String(y.r[HQC.wo]).trim() === wo)[0] || null; }
-  if (!x) {
-    const list = JSON.parse(P().getProperty(waitKey(who)) || '[]').filter(w => Date.now() - w.t < PHOTO_WAIT_MINUTES * 60000);
-    list.push({ id: file.getId(), t: Date.now() });
-    P().setProperty(waitKey(who), JSON.stringify(list.slice(-30)));
-    return ' | not filed yet: no job named (put the WO # or street in the caption)';
-  }
-  return fileToJob(x, takeWaiting(who).concat([file]), who);
+  if (x) return fileToJob(x, takeWaiting(who).concat([file]), who);
+  x = recalledJob(who, rows);
+  if (x) return fileToJob(x, [file], who, 'by last named job, no job in the caption');   // easy to spot a misfile
+  const list = JSON.parse(P().getProperty(waitKey(who)) || '[]').filter(w => Date.now() - w.t < PHOTO_WAIT_MINUTES * 60000);
+  list.push({ id: file.getId(), t: Date.now() });
+  P().setProperty(waitKey(who), JSON.stringify(list.slice(-30)));
+  return ' | not filed yet: no open job named (put the WO # or street in the caption)';
 }
 /** A text naming one job ("2501 Woodland", "F1-261209-03") from an admin or worker: the next photos go there. */
 function rememberNamedJob(m, inGroup) {
-  const x = hqForText(m.text, hqRows());
+  const x = hqForText(m.text, hqOpenRows());
   if (!x) return;
   const who = photoSender(m, inGroup);
   if (!who) return;

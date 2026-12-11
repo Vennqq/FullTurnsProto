@@ -14,7 +14,7 @@ const HQ_JOBS = () => [
   hqRow({ wo: 'F1-261209-05', client: 'Moravia Park Apartments', address: '4409 Moravia Rd, Baltimore, MD 21206', unit: 'Unit 8', status: 'Needs Scheduling', docs: 'Missing', folder: F('FolderMoravia08') }),
   hqRow({ wo: 'F1-261209-09', client: 'The Mount Washington Group', address: '8871 Fontana', status: 'Scheduled', workers: 'Bryan', docs: 'Missing', folder: F('FolderFontana01') }),
 ];
-function env(board = 'ON') { const e = makeEnv({ hqWorkOrders: HQ_JOBS() }); if (board) e.setConfig('BOARD_FILL', board); assert.equal(e.tick(), 'seeded'); return e; }
+function env(board = 'ON', jobs = HQ_JOBS()) { const e = makeEnv({ hqWorkOrders: jobs }); if (board) e.setConfig('BOARD_FILL', board); assert.equal(e.tick(), 'seeded'); return e; }
 const row = (e, wo) => e.hqWO().find(r => r[0] === wo);
 const photo = (e, sendFn, from, caption = '') => sendFn(from, caption, { type: 'image', media: 'AAAA', mime: 'image/jpeg' });
 
@@ -154,4 +154,47 @@ test('Board 10. Nothing a person typed is copied: a caption or message with a co
   const hqText = JSON.stringify(e.hqWO()) + JSON.stringify(e.audit());
   for (const bad of ['4521', '443-555-0199', '$350', '1,300', 'lockbox', 'tenant']) assert.ok(!hqText.includes(bad), bad);
   assert.equal(e.inFolder('FolderWoodland01').length, 1);
+});
+
+const inboxNote = e => e.hq.getSheetByName('WhatsApp Inbox').rows.at(-1)[10];
+test('Board 11. Repeat address: photo of "1808 Walbrook" goes to the Active job, never the old Invoiced one; Invoiced only → not filed', () => {
+  const OLD = hqRow({ wo: 'WO-4000-1', client: 'Better MGMT, LLC', address: '1808 Walbrook Ave', status: 'Invoiced', docs: 'Complete', folder: F('FolderWalbrookOld') });
+  const NEW = hqRow({ wo: 'WO-4985-1', client: 'Better MGMT, LLC', address: '1808 Walbrook Ave', status: 'Active', docs: 'Missing', folder: F('FolderWalbrook01') });
+  const e = env('ON', [OLD, NEW]);
+  photo(e, e.say, DAVID, '1808 Walbrook kitchen');
+  assert.equal(e.inFolder('FolderWalbrook01').length, 1);
+  assert.equal(e.inFolder('FolderWalbrookOld').length, 0);
+  e.say(DAVID, 'WO-4000-1');                                   // naming a closed job by WO # does not set the memory either
+  photo(e, e.say, DAVID);
+  assert.equal(e.inFolder('FolderWalbrookOld').length, 0);
+  const only = env('ON', [OLD]);
+  photo(only, only.say, DAVID, '1808 Walbrook');
+  photo(only, only.say, DAVID, 'WO-4000-1');
+  assert.equal(only.inFolder('FolderWalbrookOld').length, 0);
+  assert.match(inboxNote(only), /not filed yet/);
+  for (const st of ['Completed', 'Past Finished', 'Cancelled']) {
+    const c = env('ON', [hqRow({ wo: 'WO-4000-1', address: '1808 Walbrook Ave', status: st, folder: F('FolderWalbrookOld') })]);
+    photo(c, c.say, DAVID, '1808 Walbrook');
+    assert.equal(c.inFolder('FolderWalbrookOld').length, 0, st);
+  }
+});
+
+test('Board 12. Uncaptioned photo uses the remembered job only if it is still open and the worker is in its Assigned Workers; the Inbox note says "by last named job"', () => {
+  const e = env();
+  e.say(LUIS, '1808 Walbrook');                                // Luis is not in WO-4985-1's Assigned Workers (J empty)
+  photo(e, e.say, LUIS);
+  assert.equal(e.inFolder('FolderWalbrook01').length, 0);
+  assert.match(inboxNote(e), /not filed yet/);
+  row(e, 'WO-4985-1')[HQC.workers] = 'Bryan & Luis';
+  photo(e, e.say, LUIS);
+  assert.equal(e.inFolder('FolderWalbrook01').length, 1);
+  assert.match(inboxNote(e), /filed in WO-4985-1 by last named job/);
+  assert.ok(e.audit().some(a => a[3] === 'WO-4985-1' && a[4] === 'Photos added' && /last named job/.test(a[7])));
+  photo(e, e.say, LUIS, '1808 Walbrook bathroom');             // a caption files it, plus the earlier photo waiting for a caption (album)
+  assert.doesNotMatch(inboxNote(e), /last named job/);
+  assert.equal(e.inFolder('FolderWalbrook01').length, 3);
+  row(e, 'WO-4985-1')[HQC.status] = 'Completed';               // job closed since it was named → stays in WhatsApp Uploads
+  photo(e, e.say, LUIS);
+  assert.equal(e.inFolder('FolderWalbrook01').length, 3);
+  assert.match(inboxNote(e), /not filed yet/);
 });

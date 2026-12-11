@@ -16,7 +16,7 @@ It writes to one sheet only: **"00 Floor 1 HQ"** (`1LrDMPeFNaXe7nHtgZjwxiE0jsHE_
 | L Docs Status | Partial (only from Missing / empty) | after photos are filed |
 | U Last Updated, V Updated By | time, "WhatsApp Manager" | each write |
 
-**Photos:** photos and videos that an admin or a worker (listed in tracker Workers) sends **in the Floor 1 group (GROUP_ID)** are moved from the Drive folder "WhatsApp Uploads" into the job's Drive Folder (HQ column P). The caption (WO # or house number + street, e.g. "2501 Woodland") picks the job, or the last job that person named in the group in the past 30 minutes. A job is used only when exactly one open HQ row fits. Otherwise the photo stays in WhatsApp Uploads.
+**Photos:** photos and videos that an admin or a worker (listed in tracker Workers) sends **in the Floor 1 group (GROUP_ID)** are moved from the Drive folder "WhatsApp Uploads" into the job's Drive Folder (HQ column P). The caption (WO # or house number + street, e.g. "2501 Woodland") picks the job. **Only open HQ rows are matched**: rows with Status Completed, Invoiced, Past Finished or Cancelled are skipped, so a repeat address never reaches an old job's folder. A photo with no caption uses the last job that person named in the group in the past 30 minutes, but only if that job is still open and, for a worker, their name is in its Assigned Workers (column J). The WhatsApp Inbox note then says "filed in <WO> by last named job" so a misfile is easy to spot. A job is used only when exactly one open HQ row fits. Otherwise the photo stays in WhatsApp Uploads.
 
 **WhatsApp source:** only messages in the one Floor 1 group (Script Property `GROUP_ID`, which must equal Railway `GROUP_ID`). Private chats and other groups are never used for board fill. They are still only logged in WhatsApp Inbox, the same as before.
 
@@ -28,8 +28,15 @@ The board's own invoice fill (Invoice #, Invoice Status, Amount from the HQ Invo
 - **No codes, phone numbers or prices are copied:** board fill never copies message text. It writes only worker names (from the tracker), dates, fixed words and the photo files. Board 10 sends "lockbox 4521, 443-555-0199, $350 / $1,300" in a caption and a message, and checks that none of it appears in HQ Work Orders or the Audit Log.
 - **Switch:** HQ Config `BOARD_FILL` = OFF / DRY_RUN / ON (missing = DRY_RUN, anything else = OFF). Board 9 checks that DRY_RUN changes nothing in HQ Work Orders (not even the W header) and moves no photo, and that OFF writes nothing at all.
 
+## Adrian's review of b903a0b (fixed in the next commit)
+1. Photo and text matching skip Completed, Invoiced, Past Finished and Cancelled rows (`hqOpenRows()`). Test: Board 11.
+2. Uncaptioned photos use the remembered job only if it's still open and, for a worker, they are in column J (`recalledJob()`). Otherwise the photo stays in WhatsApp Uploads. Test: Board 12. For an admin (Adrian, Venn, David), who is never in column J, the job only has to be open.
+3. The WhatsApp Inbox note and the Audit Log row say "by last named job, no job in the caption" when a photo was filed by memory. Test: Board 12.
+
+Photos sent before a caption (an album) still wait up to 10 minutes and are filed by the caption that follows. That is caption-based, not memory-based.
+
 ## Tests (`npm test`, full log in `test/LAST_RUN.txt`)
-54 of 54 pass: the 44 existing safety and spec tests plus 10 board-fill tests:
+56 of 56 pass: the 44 existing safety and spec tests plus 12 board-fill tests:
 1. Tracker assigns Luis → Assigned Workers = Luis after two reads; an existing name is never overwritten.
 2. Tracker In Progress → Date Started today, Status Active; an existing Date Started stays.
 3. Worker "started" / "done" → Date Started; Done? suggestion only (Status unchanged).
@@ -40,6 +47,8 @@ The board's own invoice fill (Invoice #, Invoice Status, Amount from the HQ Invo
 8. A worker's photo in the group → filed.
 9. DRY_RUN / OFF switch.
 10. No codes, phones or prices copied.
+11. Repeat address: Active job gets the photo, Invoiced job never does; Invoiced / Completed / Past Finished / Cancelled only → not filed.
+12. Uncaptioned photo: not filed for a worker who isn't in Assigned Workers, filed (with "by last named job") once they are, not filed once the job is Completed.
 
 ## To turn it on (after approval)
 1. Install Code.gs from the approved commit into the HQ Apps Script.
