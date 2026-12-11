@@ -8,6 +8,14 @@ Links a spare WhatsApp account (like WhatsApp Web) to the Floor 1 HQ sheet. Buil
 - Copies the Email Manager's checked job suggestions from HQ "Job Suggestions Queue" to the tracker's "Job Suggestions" tab (columns A to I). GC Reports and Job Suggestions appends are the only writes to the tracker.
 - Never a DM, never another group, never clients or property managers.
 
+## Board fill (Floor 1 HQ "Work Orders" only, never the tracker)
+Fills EMPTY boxes on the Floor 1 Boards; never overwrites what a person typed. A job is matched only when exactly one open HQ row fits (WO # like 4985-1 = WO-4985-1, else house number + street word + unit).
+- **Assigned Workers** ← the tracker's Assigned Worker, once the row looks the same on two reads.
+- **Date Started** ← a worker says "started" / "on site" in the group, or the tracker shows In Progress. Status Needs Scheduling / Scheduled → Active in the same step.
+- **Done?** ← a worker says "done", or the tracker shows Completed/Invoiced/Paid: writes HQ column W `Suggestion` = `DONE|date|why`. David clicks **Confirm done** on the board (Status Completed + Date Finished) or **Not yet** (`NO|date`, no new Done? that day).
+- **Photos / videos** from an admin (group or straight to the bot) or a worker (group): moved from WhatsApp Uploads into the job's Drive Folder; Docs Status Missing → Partial. The job comes from the caption (WO # or "2501 Woodland"), or the last job that sender named in the past 30 minutes. Photos sent before the caption wait 10 minutes for it. Unmatched photos stay in WhatsApp Uploads (WhatsApp Inbox note says why).
+- Tests: `test/boardfill.test.mjs` (8 cases).
+
 ## Settings (Apps Script → Project Settings → Script Properties)
 | Property | Value |
 |---|---|
@@ -36,7 +44,7 @@ Unofficial WhatsApp client (Baileys): WhatsApp may ban the number. Keep volume l
 | Fixed templates only: new job, reassigned, unassigned, 2nd worker joins, one worker off, cancelled, done | `buildPosts()` |
 | Two reads must agree before acting; no change = no post | `trackerTick()` |
 | Final filter (codes, keys, passwords, phones, emails, money, 4–6 digit numbers, non-Drive links) | `unsafeReasons()` in Code.gs and identical `safety.js` before sending |
-| One group only: `index.js` drops every other chat (DMs, other groups) before anything reaches the sheet (no Inbox row, no media); without GROUP_ID it only logs group ids + names. The bot answers only there, only when tagged or replied to | `onMessage()` in `index.js`, `incoming()` |
+| One group only; the bot answers only there, only when tagged or replied to | `incoming()`, `index.js` |
 | Only admins (by phone or LID) can command: `post <WO #>`, `handoff <note>`, `whoami` | `groupMessage()` |
 | Worker must be one exact active match in Workers, else admin tagged, no guess | `tagsFor()` |
 | Audit Log for each post / dry run, Red Flag for each block | `gate()`, `markSent()` |
@@ -48,4 +56,4 @@ Unofficial WhatsApp client (Baileys): WhatsApp may ban the number. Keep volume l
 | Changes needed in the tracker → Handoff to an admin | `act()` |
 
 ## Tests
-`npm test` runs the spec's 27 cases, the 4 anti-spam cases (plus a dropped-send check) and 9 extra checks against a fake TEST COPY (42 tests, incl. a job with no address yet). Last run: `test/LAST_RUN.txt`.
+`npm test` runs the spec's 27 cases, the 4 anti-spam cases (plus a dropped-send check) and 9 extra checks against a fake TEST COPY (42 tests, incl. a job with no address yet). Plus 8 board-fill tests (50 in all). Last run: `test/LAST_RUN.txt`.

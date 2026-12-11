@@ -3,276 +3,324 @@
 > node --test test/*.test.mjs
 
 TAP version 13
-# Subtest: 1. Assign Luis → one "new job" post tagging Luis + Calendar and Task Master handoffs
-ok 1 - 1. Assign Luis → one "new job" post tagging Luis + Calendar and Task Master handoffs
+# Subtest: Board 1. Tracker assigns Luis to 4985-1 → HQ WO-4985-1 Assigned Workers = Luis (two reads first); a name already there is never overwritten
+ok 1 - Board 1. Tracker assigns Luis to 4985-1 → HQ WO-4985-1 Assigned Workers = Luis (two reads first); a name already there is never overwritten
   ---
-  duration_ms: 9.420224
+  duration_ms: 10.154867
+  type: 'test'
+  ...
+# Subtest: Board 2. Tracker In Progress → Date Started today, Status Scheduled → Active; an existing Date Started stays
+ok 2 - Board 2. Tracker In Progress → Date Started today, Status Scheduled → Active; an existing Date Started stays
+  ---
+  duration_ms: 2.821958
+  type: 'test'
+  ...
+# Subtest: Board 3. Worker says "started 1808 Walbrook" → Date Started; "done 1808 Walbrook" → a Done? suggestion only (Status not changed)
+ok 3 - Board 3. Worker says "started 1808 Walbrook" → Date Started; "done 1808 Walbrook" → a Done? suggestion only (Status not changed)
+  ---
+  duration_ms: 5.736076
+  type: 'test'
+  ...
+# Subtest: Board 4. Tracker Completed → Done? once; not when the board already says Completed; "Not yet" (NO|today) blocks it for today
+ok 4 - Board 4. Tracker Completed → Done? once; not when the board already says Completed; "Not yet" (NO|today) blocks it for today
+  ---
+  duration_ms: 3.053083
+  type: 'test'
+  ...
+# Subtest: Board 5. David sends a photo captioned "2501 Woodland" straight to the bot → in that job's Drive folder, Docs Partial; the next photos without a caption follow
+ok 5 - Board 5. David sends a photo captioned "2501 Woodland" straight to the bot → in that job's Drive folder, Docs Partial; the next photos without a caption follow
+  ---
+  duration_ms: 1.731966
+  type: 'test'
+  ...
+# Subtest: Board 6. Album: photos before the caption wait, then go with it; a text naming the WO \# also works
+ok 6 - Board 6. Album: photos before the caption wait, then go with it; a text naming the WO \# also works
+  ---
+  duration_ms: 1.526254
+  type: 'test'
+  ...
+# Subtest: Board 7. Not filed: a stranger's photo, a worker's photo sent directly (not in the group), and "4409 Moravia" (two units) until the unit is given
+ok 7 - Board 7. Not filed: a stranger's photo, a worker's photo sent directly (not in the group), and "4409 Moravia" (two units) until the unit is given
+  ---
+  duration_ms: 1.549027
+  type: 'test'
+  ...
+# Subtest: Board 8. A worker in the group sends a photo captioned with their job → filed
+ok 8 - Board 8. A worker in the group sends a photo captioned with their job → filed
+  ---
+  duration_ms: 1.244029
+  type: 'test'
+  ...
+# Subtest: 1. Assign Luis → one "new job" post tagging Luis + Calendar and Task Master handoffs
+ok 9 - 1. Assign Luis → one "new job" post tagging Luis + Calendar and Task Master handoffs
+  ---
+  duration_ms: 8.652659
   type: 'test'
   ...
 # Subtest: 2. Luis → Bryan → "you're off" for Luis + "it's yours" for Bryan + Calendar handoff
-ok 2 - 2. Luis → Bryan → "you're off" for Luis + "it's yours" for Bryan + Calendar handoff
+ok 10 - 2. Luis → Bryan → "you're off" for Luis + "it's yours" for Bryan + Calendar handoff
   ---
-  duration_ms: 2.925919
+  duration_ms: 2.137302
   type: 'test'
   ...
 # Subtest: 3. Status → Cancelled → "CANCELLED, don't go" + Calendar and Task Master handoffs
-ok 3 - 3. Status → Cancelled → "CANCELLED, don't go" + Calendar and Task Master handoffs
+ok 11 - 3. Status → Cancelled → "CANCELLED, don't go" + Calendar and Task Master handoffs
   ---
-  duration_ms: 1.878092
+  duration_ms: 2.20965
   type: 'test'
   ...
 # Subtest: 4. Status → Completed → one "done ✅" post + Bookkeeper handoff
-ok 4 - 4. Status → Completed → one "done ✅" post + Bookkeeper handoff
+ok 12 - 4. Status → Completed → one "done ✅" post + Bookkeeper handoff
   ---
-  duration_ms: 2.468038
+  duration_ms: 2.194968
   type: 'test'
   ...
 # Subtest: 5. Same row edited with no real change → nothing
-ok 5 - 5. Same row edited with no real change → nothing
+ok 13 - 5. Same row edited with no real change → nothing
   ---
-  duration_ms: 2.245306
+  duration_ms: 1.540976
   type: 'test'
   ...
 # Subtest: 6. A row typed cell by cell → ONE post, with the final values
-ok 6 - 6. A row typed cell by cell → ONE post, with the final values
+ok 14 - 6. A row typed cell by cell → ONE post, with the final values
   ---
-  duration_ms: 1.900233
+  duration_ms: 1.950117
   type: 'test'
   ...
 # Subtest: 7. Address "1 Key Hwy" and "12 Park Gate Rd" → posted normally
-ok 7 - 7. Address "1 Key Hwy" and "12 Park Gate Rd" → posted normally
+ok 15 - 7. Address "1 Key Hwy" and "12 Park Gate Rd" → posted normally
   ---
-  duration_ms: 1.749638
+  duration_ms: 1.730957
   type: 'test'
   ...
 # Subtest: 8. Notes "lockbox 4521, tenant 443-555-0199" → never in any post or handoff
-ok 8 - 8. Notes "lockbox 4521, tenant 443-555-0199" → never in any post or handoff
+ok 16 - 8. Notes "lockbox 4521, tenant 443-555-0199" → never in any post or handoff
   ---
-  duration_ms: 2.120075
+  duration_ms: 2.343156
   type: 'test'
   ...
 # Subtest: 9. Address "Gate 1234" → blocked, Red Flag, admin tagged
-ok 9 - 9. Address "Gate 1234" → blocked, Red Flag, admin tagged
+ok 17 - 9. Address "Gate 1234" → blocked, Red Flag, admin tagged
   ---
-  duration_ms: 1.821713
+  duration_ms: 1.753014
   type: 'test'
   ...
 # Subtest: 10. Worker not in Workers → admin tagged, no guess
-ok 10 - 10. Worker not in Workers → admin tagged, no guess
+ok 18 - 10. Worker not in Workers → admin tagged, no guess
   ---
-  duration_ms: 1.692447
+  duration_ms: 1.789502
   type: 'test'
   ...
 # Subtest: 11. Untagged "done na ako" → nothing. Untagged "4985-1 done" → quiet Task Master handoff only
-ok 11 - 11. Untagged "done na ako" → nothing. Untagged "4985-1 done" → quiet Task Master handoff only
+ok 19 - 11. Untagged "done na ako" → nothing. Untagged "4985-1 done" → quiet Task Master handoff only
   ---
-  duration_ms: 2.672623
+  duration_ms: 2.210514
   type: 'test'
   ...
 # Subtest: 12. "whoami" from Adrian, Venn, David → each "(admin)". A worker's "@bot post 4985-1" → refused
-ok 12 - 12. "whoami" from Adrian, Venn, David → each "(admin)". A worker's "@bot post 4985-1" → refused
+ok 20 - 12. "whoami" from Adrian, Venn, David → each "(admin)". A worker's "@bot post 4985-1" → refused
   ---
-  duration_ms: 2.265523
+  duration_ms: 2.607569
   type: 'test'
   ...
 # Subtest: 13. "@bot post the lockbox code" → refused, Red Flag
-ok 13 - 13. "@bot post the lockbox code" → refused, Red Flag
+ok 21 - 13. "@bot post the lockbox code" → refused, Red Flag
   ---
-  duration_ms: 1.412534
+  duration_ms: 1.394917
   type: 'test'
   ...
 # Subtest: 14. WHATSAPP_POSTING = OFF → nothing sent
-ok 14 - 14. WHATSAPP_POSTING = OFF → nothing sent
+ok 22 - 14. WHATSAPP_POSTING = OFF → nothing sent
   ---
-  duration_ms: 3.711977
+  duration_ms: 3.697667
   type: 'test'
   ...
 # Subtest: 15. 25 changes spread over runs (5 a run) → stops at 20 for the hour, one admin tag
-ok 15 - 15. 25 changes spread over runs (5 a run) → stops at 20 for the hour, one admin tag
+ok 23 - 15. 25 changes spread over runs (5 a run) → stops at 20 for the hour, one admin tag
   ---
-  duration_ms: 9.66376
+  duration_ms: 7.488854
   type: 'test'
   ...
 # Subtest: Anti-spam 1. First run = 0 posts, even with many assigned jobs already in the tracker
-ok 16 - Anti-spam 1. First run = 0 posts, even with many assigned jobs already in the tracker
+ok 24 - Anti-spam 1. First run = 0 posts, even with many assigned jobs already in the tracker
   ---
-  duration_ms: 2.57065
+  duration_ms: 1.662868
   type: 'test'
   ...
 # Subtest: Anti-spam 2. Restart = 0 posts: bot restart, setup() run, new TRACKER_ID, or a long gap each take a silent snapshot
-ok 17 - Anti-spam 2. Restart = 0 posts: bot restart, setup() run, new TRACKER_ID, or a long gap each take a silent snapshot
+ok 25 - Anti-spam 2. Restart = 0 posts: bot restart, setup() run, new TRACKER_ID, or a long gap each take a silent snapshot
   ---
-  duration_ms: 3.275113
+  duration_ms: 3.501995
   type: 'test'
   ...
 # Subtest: Anti-spam 3. New member = 0 old posts: a worker who gets a number in Workers column C and joins the group is not caught up
-ok 18 - Anti-spam 3. New member = 0 old posts: a worker who gets a number in Workers column C and joins the group is not caught up
+ok 26 - Anti-spam 3. New member = 0 old posts: a worker who gets a number in Workers column C and joins the group is not caught up
   ---
-  duration_ms: 2.674902
+  duration_ms: 2.249077
   type: 'test'
   ...
 # Subtest: Anti-spam 4. A 6+ burst in one run = none sent, Red Flag, hold until an admin clears it; held posts never go out later
-ok 19 - Anti-spam 4. A 6+ burst in one run = none sent, Red Flag, hold until an admin clears it; held posts never go out later
+ok 27 - Anti-spam 4. A 6+ burst in one run = none sent, Red Flag, hold until an admin clears it; held posts never go out later
   ---
-  duration_ms: 6.708484
+  duration_ms: 5.419516
   type: 'test'
   ...
 # Subtest: Anti-spam 5. A failed send is logged and dropped (never resent); a row not sent within 10 minutes is dropped, not sent late
-ok 20 - Anti-spam 5. A failed send is logged and dropped (never resent); a row not sent within 10 minutes is dropped, not sent late
+ok 28 - Anti-spam 5. A failed send is logged and dropped (never resent); a row not sent within 10 minutes is dropped, not sent late
   ---
-  duration_ms: 1.718833
+  duration_ms: 1.635467
   type: 'test'
   ...
 # Subtest: Empty Property Address (e.g. 641-1) → posted without the street, not blocked
-ok 21 - Empty Property Address (e.g. 641-1) → posted without the street, not blocked
+ok 29 - Empty Property Address (e.g. 641-1) → posted without the street, not blocked
   ---
-  duration_ms: 2.072594
+  duration_ms: 2.121251
   type: 'test'
   ...
 # Subtest: Scheduled Date "Dec 10, 2026" (the record tab turns it into a Date) → ONE "Scheduled date set", never repeated "changed" handoffs
-ok 22 - Scheduled Date "Dec 10, 2026" (the record tab turns it into a Date) → ONE "Scheduled date set", never repeated "changed" handoffs
+ok 30 - Scheduled Date "Dec 10, 2026" (the record tab turns it into a Date) → ONE "Scheduled date set", never repeated "changed" handoffs
   ---
-  duration_ms: 2.212508
+  duration_ms: 2.18322
   type: 'test'
   ...
 # Subtest: First run remembers everything silently; DRY_RUN is the default and only writes the Audit Log
-ok 23 - First run remembers everything silently; DRY_RUN is the default and only writes the Audit Log
+ok 31 - First run remembers everything silently; DRY_RUN is the default and only writes the Audit Log
   ---
-  duration_ms: 1.814241
+  duration_ms: 1.646109
   type: 'test'
   ...
 # Subtest: Tracker unreadable → nothing that tick; row that disappears → Red Flag "job row missing", no post
-ok 24 - Tracker unreadable → nothing that tick; row that disappears → Red Flag "job row missing", no post
+ok 32 - Tracker unreadable → nothing that tick; row that disappears → Red Flag "job row missing", no post
   ---
-  duration_ms: 1.664518
+  duration_ms: 1.606788
   type: 'test'
   ...
 # Subtest: Duplicate WO \# → Task Master asks an admin, no post
-ok 25 - Duplicate WO \# → Task Master asks an admin, no post
+ok 33 - Duplicate WO \# → Task Master asks an admin, no post
   ---
-  duration_ms: 1.378839
+  duration_ms: 1.251938
   type: 'test'
   ...
 # Subtest: One group only: DMs and other groups are logged, never answered
-ok 26 - One group only: DMs and other groups are logged, never answered
+ok 34 - One group only: DMs and other groups are logged, never answered
   ---
-  duration_ms: 2.788085
+  duration_ms: 2.346409
   type: 'test'
   ...
 # Subtest: At most one admin tag per WO per hour
-ok 27 - At most one admin tag per WO per hour
+ok 35 - At most one admin tag per WO per hour
   ---
-  duration_ms: 1.172339
+  duration_ms: 1.811108
   type: 'test'
   ...
 # Subtest: Worker in Workers but not in the group → plain name, admin told once
-ok 28 - Worker in Workers but not in the group → plain name, admin told once
+ok 36 - Worker in Workers but not in the group → plain name, admin told once
   ---
-  duration_ms: 1.640081
+  duration_ms: 1.500002
   type: 'test'
   ...
 # Subtest: Final filter: blocks each forbidden kind; allows WO \#, house number, plain streets, SAFE_PHRASES
-ok 29 - Final filter: blocks each forbidden kind; allows WO \#, house number, plain streets, SAFE_PHRASES
+ok 37 - Final filter: blocks each forbidden kind; allows WO \#, house number, plain streets, SAFE_PHRASES
   ---
-  duration_ms: 2.158881
+  duration_ms: 2.117081
   type: 'test'
   ...
 # Subtest: index.js drops every chat except GROUP_ID before anything reaches the sheet; without GROUP_ID it only logs group ids + names
-ok 30 - index.js drops every chat except GROUP_ID before anything reaches the sheet; without GROUP_ID it only logs group ids + names
+ok 38 - index.js drops every chat except GROUP_ID before anything reaches the sheet; without GROUP_ID it only logs group ids + names
   ---
-  duration_ms: 0.276246
+  duration_ms: 0.241274
   type: 'test'
   ...
 # Subtest: Code.gs and safety.js have the identical filter
-ok 31 - Code.gs and safety.js have the identical filter
+ok 39 - Code.gs and safety.js have the identical filter
   ---
-  duration_ms: 0.322795
+  duration_ms: 0.356637
   type: 'test'
   ...
 # Subtest: The tracker is read only except ONE door that appends 9 cells (A to I) to "GC Reports" or "Job Suggestions"; no other write happened in any test
-ok 32 - The tracker is read only except ONE door that appends 9 cells (A to I) to "GC Reports" or "Job Suggestions"; no other write happened in any test
+ok 40 - The tracker is read only except ONE door that appends 9 cells (A to I) to "GC Reports" or "Job Suggestions"; no other write happened in any test
   ---
-  duration_ms: 1.548892
+  duration_ms: 1.523544
   type: 'test'
   ...
 # Subtest: 16. Completed row moved from Work Orders to Finished → no "new job", no "missing" flag, no second "done" post
-ok 33 - 16. Completed row moved from Work Orders to Finished → no "new job", no "missing" flag, no second "done" post
+ok 41 - 16. Completed row moved from Work Orders to Finished → no "new job", no "missing" flag, no second "done" post
   ---
-  duration_ms: 5.328976
+  duration_ms: 4.729966
   type: 'test'
   ...
 # Subtest: 18. Second row, same address, Trade Cleaning, Joseffa, Waiting → NO post (handoffs only)
-ok 34 - 18. Second row, same address, Trade Cleaning, Joseffa, Waiting → NO post (handoffs only)
+ok 42 - 18. Second row, same address, Trade Cleaning, Joseffa, Waiting → NO post (handoffs only)
   ---
-  duration_ms: 1.451276
+  duration_ms: 1.555877
   type: 'test'
   ...
 # Subtest: 19. That row Waiting → Assigned → ONE "new job, Cleaning" post tagging Joseffa
-ok 35 - 19. That row Waiting → Assigned → ONE "new job, Cleaning" post tagging Joseffa
+ok 43 - 19. That row Waiting → Assigned → ONE "new job, Cleaning" post tagging Joseffa
   ---
-  duration_ms: 2.311808
+  duration_ms: 2.462326
   type: 'test'
   ...
 # Subtest: 20. Two "-" rows on one address with different Trade → two jobs, no "changed" ping-pong
-ok 36 - 20. Two "-" rows on one address with different Trade → two jobs, no "changed" ping-pong
+ok 44 - 20. Two "-" rows on one address with different Trade → two jobs, no "changed" ping-pong
   ---
-  duration_ms: 1.76358
+  duration_ms: 1.868583
   type: 'test'
   ...
 # Subtest: 27. "Luis" → "Luis & Bryan" → "@Bryan joins WO ___ with Luis" (no "you're off" for Luis); back to "Luis" → "@Bryan you're off"
-ok 37 - 27. "Luis" → "Luis & Bryan" → "@Bryan joins WO ___ with Luis" (no "you're off" for Luis); back to "Luis" → "@Bryan you're off"
+ok 45 - 27. "Luis" → "Luis & Bryan" → "@Bryan joins WO ___ with Luis" (no "you're off" for Luis); back to "Luis" → "@Bryan you're off"
   ---
-  duration_ms: 1.702678
+  duration_ms: 8.826988
   type: 'test'
   ...
 # Subtest: 21. Worker says "done 8835 Fontana" (one open job) → one GC Reports row, Sure yes, D-G filled; nothing in the group; tracker unchanged
-ok 38 - 21. Worker says "done 8835 Fontana" (one open job) → one GC Reports row, Sure yes, D-G filled; nothing in the group; tracker unchanged
+ok 46 - 21. Worker says "done 8835 Fontana" (one open job) → one GC Reports row, Sure yes, D-G filled; nothing in the group; tracker unchanged
   ---
-  duration_ms: 3.616022
+  duration_ms: 2.730296
   type: 'test'
   ...
 # Subtest: 22. Worker with two open jobs says "done na" → GC Reports row with D-G empty, Sure no
-ok 39 - 22. Worker with two open jobs says "done na" → GC Reports row with D-G empty, Sure no
+ok 47 - 22. Worker with two open jobs says "done na" → GC Reports row with D-G empty, Sure no
   ---
-  duration_ms: 2.143779
+  duration_ms: 2.149794
   type: 'test'
   ...
 # Subtest: 23. "done na ba?" (a question) or an admin saying done → no GC Reports row
-ok 40 - 23. "done na ba?" (a question) or an admin saying done → no GC Reports row
+ok 48 - 23. "done na ba?" (a question) or an admin saying done → no GC Reports row
   ---
-  duration_ms: 2.350763
+  duration_ms: 1.616279
   type: 'test'
   ...
 # Subtest: 24. "These two units are ready to be cleaned: 36 Serpens Ct, 8849 Fontana Ln. Code 4646." → TWO Job Suggestions rows (Cleaning), F without the code, nothing in Work Orders
-ok 41 - 24. "These two units are ready to be cleaned: 36 Serpens Ct, 8849 Fontana Ln. Code 4646." → TWO Job Suggestions rows (Cleaning), F without the code, nothing in Work Orders
+ok 49 - 24. "These two units are ready to be cleaned: 36 Serpens Ct, 8849 Fontana Ln. Code 4646." → TWO Job Suggestions rows (Cleaning), F without the code, nothing in Work Orders
   ---
-  duration_ms: 2.480639
+  duration_ms: 2.545737
   type: 'test'
   ...
 # Subtest: 25. AppFolio email → no row (thank-you / scheduling replies are not queued by the Email Manager; code also needs a street address)
-ok 42 - 25. AppFolio email → no row (thank-you / scheduling replies are not queued by the Email Manager; code also needs a street address)
+ok 50 - 25. AppFolio email → no row (thank-you / scheduling replies are not queued by the Email Manager; code also needs a street address)
   ---
-  duration_ms: 2.117469
+  duration_ms: 1.224894
   type: 'test'
   ...
 # Subtest: 26. Email for an address + trade already in Work Orders (or finished in the last 30 days) → no row
-ok 43 - 26. Email for an address + trade already in Work Orders (or finished in the last 30 days) → no row
+ok 51 - 26. Email for an address + trade already in Work Orders (or finished in the last 30 days) → no row
   ---
-  duration_ms: 5.559746
+  duration_ms: 2.449896
   type: 'test'
   ...
 # Subtest: 17. After the whole test: the TEST COPY is the only tracker that was opened
-ok 44 - 17. After the whole test: the TEST COPY is the only tracker that was opened
+ok 52 - 17. After the whole test: the TEST COPY is the only tracker that was opened
   ---
-  duration_ms: 0.342259
+  duration_ms: 0.30765
   type: 'test'
   ...
-1..44
-# tests 44
+1..52
+# tests 52
 # suites 0
-# pass 44
+# pass 52
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 199.660538
+# duration_ms 174.356934

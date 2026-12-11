@@ -7,10 +7,12 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const CODE_PATH = path.join(here, '..', 'apps-script', 'Code.gs');
 
-/** Like Google Sheets on a typed value: a leading ' means "keep as text" (and is dropped); "Dec 10, 2026" becomes a Date. */
-const asSheets = v => typeof v !== 'string' ? v : v.startsWith("'") ? v.slice(1) : /^[A-Z][a-z]{2} \d{1,2}, \d{4}$/.test(v) ? new Date(v + ' 01:00') : v;
+/** Like Google Sheets: a leading ' marks plain text and is not part of the value. */
+const sheetValue = v => typeof v === 'string' && v[0] === "'" ? v.slice(1) : v;
+/** HQ also types values like Sheets does: "Dec 10, 2026" becomes a Date (the record-tab bug of Dec 11). */
+const typedValue = v => typeof v === 'string' && /^[A-Z][a-z]{2} \d{1,2}, \d{4}$/.test(v) ? new Date(v + ' 01:00') : sheetValue(v);
 class Sheet {
-  constructor(name, rows, typed) { this.name = name; this.rows = rows.map(r => r.slice()); this.typed = !!typed; }
+  constructor(name, rows, typed) { this.name = name; this.rows = rows.map(r => r.slice()); this.val = typed ? typedValue : sheetValue; }
   width() { return Math.max(1, ...this.rows.map(r => r.length)); }
   getDataRange() { return this.getRange(1, 1, Math.max(this.rows.length, 1), this.width()); }
   getRange(a, c, nr = 1, nc = 1) {
@@ -23,13 +25,13 @@ class Sheet {
       const v = (sh.rows[a - 1 + i] || [])[c - 1 + j]; return v === undefined ? '' : v; }));
     const set = vals => vals.forEach((row, i) => row.forEach((v, j) => {
       while (sh.rows.length < a + i) sh.rows.push([]);
-      sh.rows[a - 1 + i][c - 1 + j] = sh.typed ? asSheets(v) : v; }));
+      sh.rows[a - 1 + i][c - 1 + j] = sh.val(v); }));
     return {
       getValues: get, getDisplayValues: () => get().map(r => r.map(String)),
       setValues: set, setValue: v => set([[v]]), getValue: () => get()[0][0],
     };
   }
-  appendRow(r) { this.rows.push(this.typed ? r.map(asSheets) : r.slice()); }
+  appendRow(r) { this.rows.push(r.map(this.val)); }
   getLastRow() { return this.rows.length; }
 }
 class Book {
@@ -45,7 +47,12 @@ export const REAL_TRACKER = '1JRS7ol5chi1uywz4g7IIvu-0yHuV7fzFXoeJ-eNr6s8';
 export const GROUP = '120363000000000001@g.us';
 export const ADMINS = { Adrian: '15550000001', Venn: '15550000002', David: '15550000003' };
 
-export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMINS, group = GROUP, finished = true } = {}) {
+/** Floor 1 HQ "Work Orders" (A to V; the code adds W "Suggestion"). */
+export const HQ_WO_HEAD = ['WO#', 'Client', 'Property Address', 'Unit', 'Scope of Work', 'Date Received', 'Scheduled Date', 'Date Started', 'Date Finished', 'Assigned Workers', 'Status', 'Docs Status', 'Invoice #', 'Invoice Status', 'Amount', 'Drive Folder', 'WO Form', 'Calendar Event ID', 'Source Email ID', 'Notes', 'Last Updated', 'Updated By'];
+export const HQC = { wo: 0, client: 1, address: 2, unit: 3, started: 7, finished: 8, workers: 9, status: 10, docs: 11, folder: 15, updated: 20, by: 21, suggest: 22 };
+export function hqRow(f) { const r = Array(22).fill(''); for (const [k, v] of Object.entries(f)) r[HQC[k]] = v; return r; }
+
+export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMINS, group = GROUP, finished = true, hqWorkOrders } = {}) {
   const config = [['Key', 'Value']];
   if (mode !== null) config.push(['WHATSAPP_POSTING', mode]);
   if (safePhrases) config.push(['SAFE_PHRASES', safePhrases]);
@@ -57,6 +64,7 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
     'WhatsApp Inbox': [['Received At', 'From', 'Name', 'Message ID', 'Type', 'Text', 'Chat', 'Result', 'Status', 'Handled By', 'Notes']],
     'WhatsApp Outbox': [['Msg ID', 'Created At', 'To', 'To Name', 'Text', 'Reference', 'Created By', 'Approval', 'Status', 'Sent At', 'WA Id', 'Error', 'Extra']],
     'WhatsApp Contacts': [['Phone', 'LID', 'Name', 'Role', 'Last Seen', 'Notes']],
+    'Work Orders': [HQ_WO_HEAD, ...(hqWorkOrders || [])],
     'Job Suggestions Queue': [['Time', 'Client', 'Property Address', 'Unit', 'Trade', 'Scope', 'Email link', 'From', 'Sure', 'Sender email', 'Gmail thread id', 'Status', 'Result']],
   }, true);                                                       // HQ behaves like Sheets: typed values become dates
   const WO_HEAD = ['WO #', 'Date Received', 'Client', 'Property Address', 'Unit', 'Scope of Work', 'Trade', 'Assigned Worker', 'Assigned By', 'Status', 'Scheduled Date', 'Completed Date', 'Posted to WhatsApp', 'Invoice #', 'Email', 'Notes', 'Bot Notes'];
@@ -79,6 +87,11 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
     ADMINS: Object.entries(admins).map(([n, p]) => n + ':' + p).join(', ') };
   let trackerBroken = false;
   const pad = n => String(n).padStart(2, '0');
+  // fake Drive: files live in folders by id
+  const drive = { files: {}, n: 0 };
+  const mkFile = (blob, folder) => { const id = 'file' + (++drive.n); const f = { id, name: blob.name, folder,
+    getId: () => id, getUrl: () => 'https://drive.google.com/file/d/' + id + '/view', moveTo: fo => { f.folder = fo.id; return f; } }; drive.files[id] = f; return f; };
+  const folderObj = id => ({ id, createFile: b => mkFile(b, id) });
   const ctx = {
     console,
     SpreadsheetApp: {
@@ -90,7 +103,8 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
     },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = String(v); } }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock: () => {}, releaseLock: () => {} }) },
-    Utilities: { formatDate: (d, tz, f) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`.slice(0, f.length > 10 ? 16 : 10), getUuid: () => 'u' },
+    Utilities: { formatDate: (d, tz, f) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`.slice(0, f.length > 10 ? 16 : 10), getUuid: () => 'u', newBlob: (data, mime, name) => ({ name, mime }), base64Decode: s => s },
+    DriveApp: { getFolderById: id => folderObj(id), createFile: b => mkFile(b, 'root'), getFileById: id => { if (!drive.files[id]) throw new Error('no file'); return drive.files[id]; }, getRootFolder: () => folderObj('root') },
     ContentService: { createTextOutput: t => ({ setMimeType: () => t }), MimeType: { JSON: 'json' } },
   };
   vm.createContext(ctx);
@@ -102,7 +116,12 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
   const fin = () => tr.getSheetByName('Finished').rows;
   let n = 0;
   const env = {
-    api, hq, tr, props, opened, trackerWrites,
+    api, hq, tr, props, opened, trackerWrites, drive,
+    hqWO: () => hq.getSheetByName('Work Orders').rows,
+    inFolder: id => Object.values(drive.files).filter(f => f.folder === id),
+    /** a message sent straight to the bot (not the group) */
+    dm: (from, text, extra = {}) => api.incoming({ id: 'm' + (++n), chat: from + '@s.whatsapp.net', isGroup: false,
+      from: String(from), fromJid: from + '@s.whatsapp.net', name: 'x', type: 'text', text, ...extra }),
     breakTracker: v => { trackerBroken = v; },
     outboxRows: () => hq.getSheetByName('WhatsApp Outbox').rows.slice(1),
     posts: () => hq.getSheetByName('WhatsApp Outbox').rows.slice(1).map(r => r[4]),

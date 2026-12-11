@@ -22,6 +22,9 @@
  *  ADMINS       Adrian:15551234567, Venn:15557654321, David:15550000000   (phone digits with country code)
  *  SCRIPT_KEY   created by setup(); same value in Railway
  *  UPLOAD_FOLDER_ID  optional Drive folder for WhatsApp uploads
+ *
+ * BOARD FILL (Floor 1 HQ "Work Orders" only, see boardFill()): fills EMPTY boxes on the Floor 1 Boards from what this
+ * manager sees (workers, date started, photos into the job's Drive folder) and proposes "Done?" for David to confirm.
  */
 
 const TZ = 'America/New_York';
@@ -393,15 +396,17 @@ function trackerTick() {
     });
     P().setProperty('DUPES_LAST', JSON.stringify(jobs.dupes));
     const ctx = { workers: workers };
+    const stable = [];                                                // jobs seen the same on two reads: safe to copy onto the board
     runBuffer = [];                                                   // every post this run waits here until the count is known
     Object.keys(jobs.byKey).forEach(k => {
       const now = jobs.byKey[k], e = rec.map[k];
       const confirmed = e && e.confirmed;
-      if (confirmed && confirmed.state !== 'missing' && same(confirmed, now)) { if (e.pending) saveRec(rec, k, confirmed, null, ''); return; }   // no real change
+      if (confirmed && confirmed.state !== 'missing' && same(confirmed, now)) { stable.push(now); if (e.pending) saveRec(rec, k, confirmed, null, ''); return; }   // no real change
       if (!e || !same(e.pending, now)) { saveRec(rec, k, confirmed || null, now, ''); return; }                   // first sighting: wait a read
       const base = confirmed && confirmed.state === 'missing' ? Object.assign({}, confirmed, { state: confirmed.status ? stateOf(confirmed.status) : '' }) : confirmed;
       const res = act(base || null, now, ctx);                                                                     // same twice: act once
       saveRec(rec, k, Object.assign({}, now, { told: res.told }), null, res.note);
+      stable.push(now);
     });
     Object.keys(rec.map).forEach(k => {                                // rows gone from BOTH tabs
       if (jobs.byKey[k] || jobs.dupes.indexOf(k) !== -1) return;
@@ -414,6 +419,7 @@ function trackerTick() {
       saveRec(rec, k, Object.assign({}, c, { state: 'missing' }), null, 'Row missing: Red Flag');
     });
     const sent = flushRun();
+    boardFill(stable);
     suggestTick(jobs);
     return sent === 'burst blocked' ? sent : 'ok';
   } finally { runBuffer = null; lock.releaseLock(); }
@@ -588,8 +594,10 @@ function incoming(m) {
   const ids = inbox.getRange('D2:D').getValues().flat();
   if (ids.indexOf(m.id) !== -1) return { queued: 0 };
   let note = m.mediaNote || '';
-  if (m.media) { try { note = saveMedia(m); } catch (err) { note = 'Save failed: ' + err; } }
   const inGroup = m.isGroup && m.chat === prop('GROUP_ID');
+  if (m.media) {
+    try { const file = saveMedia(m); note = file.getUrl() + photoFiling(m, file, inGroup); } catch (err) { note = 'Save failed: ' + err; }
+  } else if (m.text) { try { rememberNamedJob(m, inGroup); } catch (err) { /* never blocks the message */ } }
   const result = inGroup ? groupMessage(m) : 'Logged only';          // DMs and other groups: never answered
   const where = m.isGroup ? 'Group: ' + (m.groupName || '') + ' | ' + m.chat : 'Direct';
   inbox.appendRow([fmt(new Date()), "'" + (m.fromJid || m.from), m.name || '', m.id, m.type, m.text, where, result, 'New', '', note]);
@@ -681,6 +689,7 @@ function gcReport(worker, kind, raw, wo, jobs) {
     return 'Logged only (GC Reports tab missing)';
   }
   audit('GC Reports', j ? j.wo : '', 'Worker report added', kind, worker + (j ? '' : ', not sure which job'));
+  if (j) boardFromWorker(j, kind, worker);
   return 'GC Reports row: ' + kind + (j ? '' : ' (not sure which job)');
 }
 function repost(wo) {
@@ -820,7 +829,205 @@ function saveMedia(m) {
   const name = Utilities.formatDate(new Date(), TZ, 'yyyyMMdd-HHmmss') + '_' + idDigits(m.fromJid || m.from) + '_' + (m.fileName || m.type + ext);
   const blob = Utilities.newBlob(Utilities.base64Decode(m.media), m.mime || 'application/octet-stream', name);
   const fid = prop('UPLOAD_FOLDER_ID');
-  return (fid ? DriveApp.getFolderById(fid).createFile(blob) : DriveApp.createFile(blob)).getUrl();
+  return fid ? DriveApp.getFolderById(fid).createFile(blob) : DriveApp.createFile(blob);
+}
+
+/* ============================== Board fill: Floor 1 HQ "Work Orders" (never the tracker) ==============================
+ * Fills EMPTY boxes on the Floor 1 Boards from what the WhatsApp Manager sees. Never overwrites what a person typed.
+ *  - Assigned Workers (J)  ← the tracker's Assigned Worker (H), once the row looks the same on two reads.
+ *  - Date Started (H)      ← a worker says started / on site, or the tracker shows In Progress. Status Needs Scheduling /
+ *                            Scheduled → Active, only in the same step that fills Date Started.
+ *  - Suggestion (W)        ← "DONE|yyyy-MM-dd|why" when a worker says done or the tracker shows Completed / Invoiced / Paid.
+ *                            The board shows "Done? Confirm"; David's click sets Completed. "Not yet" writes "NO|date".
+ *  - Photos / videos       ← sent by an admin (group or direct) or a worker (group): moved into the job's Drive Folder (P),
+ *                            Docs Status Missing → Partial. The job comes from the caption (WO # or house number + street),
+ *                            or the last job that sender named in the past 30 minutes. Photos that arrive before the
+ *                            caption (albums) wait 10 minutes for it.
+ * A job is matched only when exactly ONE open HQ row fits; otherwise nothing is written.
+ */
+const HQC = { wo: 0, client: 1, address: 2, unit: 3, started: 7, finished: 8, workers: 9, status: 10, docs: 11, folder: 15, updated: 20, by: 21, suggest: 22 };
+const HQ_CLOSED = ['Past Finished', 'Cancelled'];
+const HQ_DONE = ['Completed', 'Invoiced', 'Past Finished', 'Cancelled'];
+const PHOTO_MEMORY_MINUTES = 30;
+const PHOTO_WAIT_MINUTES = 10;
+const blank = v => String(v === undefined || v === null ? '' : v).trim() === '';
+const ymd = v => v instanceof Date ? Utilities.formatDate(v, TZ, 'yyyy-MM-dd') : (/^\d{4}-\d\d-\d\d/.test(String(v || '')) ? String(v).slice(0, 10) : Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'));
+const todayYmd = () => Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+
+function hqSheet() { return HQ().getSheetByName('Work Orders'); }
+/** Open HQ jobs: [{ row, r }] (r = the row's values, A to W). */
+function hqRows() {
+  const sh = hqSheet();
+  if (!sh) return [];
+  if (String(sh.getRange(1, HQC.suggest + 1).getValue()).trim() !== 'Suggestion') sh.getRange(1, HQC.suggest + 1).setValue('Suggestion');
+  return sh.getDataRange().getValues().slice(1).map((r, i) => ({ row: i + 2, r: r }))
+    .filter(x => !blank(x.r[HQC.wo]) && HQ_CLOSED.indexOf(String(x.r[HQC.status]).trim()) === -1);
+}
+const hqWoKey = s => String(s || '').toLowerCase().replace(/^\s*wo\s*[-#]?\s*/, '').trim();
+const hqHouseNo = a => (String(a || '').match(/^\s*(\d{1,6})\b/) || [])[1] || '';
+function streetWordsOf(addr) {
+  return streetOnly(addr).replace(/^\d+\s*/, '').split(/[\s.]+/).filter(w => /^[A-Za-z]{3,}$/.test(w) && !STREET_SUFFIX.test(w));
+}
+/** The HQ row for a tracker job: same WO # (4985-1 = WO-4985-1), else same house number + a street word (+ unit when both have one). */
+function hqForTracker(j, rows) {
+  if (j.wo && j.wo !== '-') {
+    const hits = rows.filter(x => hqWoKey(x.r[HQC.wo]) === hqWoKey(j.wo));
+    if (hits.length === 1) return hits[0];
+    if (hits.length > 1) return null;
+  }
+  const no = houseNo(j), words = streetWordsOf(j.address).map(w => w.toLowerCase());
+  if (!no || !words.length) return null;
+  const hits = rows.filter(x => hqHouseNo(x.r[HQC.address]) === no
+    && streetWordsOf(x.r[HQC.address]).some(w => words.indexOf(w.toLowerCase()) !== -1)
+    && (!j.unit || blank(x.r[HQC.unit]) || normUnit(j.unit) === normUnit(x.r[HQC.unit])));
+  return hits.length === 1 ? hits[0] : null;
+}
+/** The HQ row a message names: its WO # (F1-261209-03, WO-4985-1, 4985-1), else house number + street word (+ unit). */
+function hqForText(raw, rows) {
+  const t = String(raw || '').replace(/\bwo\s*[-#]?\s*(?=\d)/gi, ' ');      // "WO-4985-1", "WO #4985-1" → " 4985-1"
+  const byWo = rows.filter(x => {
+    const k = hqWoKey(x.r[HQC.wo]);
+    return k.length >= 3 && new RegExp('(^|[^a-z0-9-])' + k.replace(/[^a-z0-9]/g, c => '\\' + c) + '($|[^a-z0-9-])', 'i').test(t);
+  });
+  if (byWo.length === 1) return byWo[0];
+  if (byWo.length > 1) return null;
+  const nums = t.match(/\d+/g) || [];
+  const hits = rows.filter(x => {
+    const no = hqHouseNo(x.r[HQC.address]);
+    return no && nums.indexOf(no) !== -1 && streetWordsOf(x.r[HQC.address]).some(w => new RegExp('\\b' + w + '\\b', 'i').test(t));
+  });
+  if (hits.length <= 1) return hits[0] || null;
+  const unitM = t.match(/(?:\bunit|\bapt\.?|#)\s*([A-Za-z0-9-]{1,6})/i);
+  if (unitM) { const u = hits.filter(x => normUnit(x.r[HQC.unit]) === unitM[1].toLowerCase()); if (u.length === 1) return u[0]; }
+  return null;
+}
+/** Write only the given boxes of one HQ row (checks it is still the same WO), stamp it, one Audit Log row per box. */
+function hqSet(x, changes, note) {
+  const keys = Object.keys(changes);
+  if (!keys.length) return [];
+  const sh = hqSheet();
+  if (String(sh.getRange(x.row, 1).getValue()).trim() !== String(x.r[HQC.wo]).trim()) return [];   // row moved: skip this time
+  const NAMES = { started: 'Date Started', workers: 'Assigned Workers', status: 'Status', docs: 'Docs Status', suggest: 'Suggestion' };
+  keys.forEach(c => {
+    sh.getRange(x.row, HQC[c] + 1).setValue(changes[c]);
+    x.r[HQC[c]] = changes[c];
+    audit('Work Order', x.r[HQC.wo], NAMES[c] || c, changes[c], note);
+  });
+  sh.getRange(x.row, HQC.updated + 1).setValue(fmt(new Date()));
+  sh.getRange(x.row, HQC.by + 1).setValue(ACTOR);
+  return keys;
+}
+function startChanges(x) {
+  if (!blank(x.r[HQC.started]) || !blank(x.r[HQC.finished])) return {};
+  const ch = { started: "'" + todayYmd() };                          // leading ' keeps it text (Sheets would make it a Date)
+  if (['', 'Needs Scheduling', 'Scheduled'].indexOf(String(x.r[HQC.status]).trim()) !== -1) ch.status = 'Active';
+  return ch;
+}
+/** "DONE|date|why", or '' when the job is already done, a Done? is already waiting, or David said "Not yet" today. */
+function doneSuggestion(x, date, why) {
+  if (HQ_DONE.indexOf(String(x.r[HQC.status]).trim()) !== -1) return '';
+  const cur = String(x.r[HQC.suggest] || '').trim();
+  if (/^DONE\|/.test(cur)) return '';
+  if (/^NO\|/.test(cur) && cur.slice(3, 13) >= todayYmd()) return '';
+  return 'DONE|' + date + '|' + String(why).replace(/\|/g, '/').slice(0, 80);
+}
+/** Called by trackerTick with the jobs that looked the same on two reads. Only empty boxes are filled. */
+function boardFill(list) {
+  if (!list || !list.length) return;
+  let rows;
+  try { rows = hqRows(); } catch (e) { return; }
+  if (!rows.length) return;
+  list.forEach(j => {
+    try {
+      if (j.state === 'cancelled' || j.state === 'waiting') return;
+      const x = hqForTracker(j, rows);
+      if (!x) return;
+      const ch = {};
+      if (j.worker && blank(x.r[HQC.workers])) ch.workers = j.worker;
+      if (/^in progress$/i.test(j.status)) Object.assign(ch, startChanges(x));
+      if (j.state === 'done') { const s = doneSuggestion(x, j.completed ? ymd(j.completed) : todayYmd(), 'Tracker shows ' + j.status); if (s) ch.suggest = s; }
+      hqSet(x, ch, 'From the tracker (' + label(j) + ')');
+    } catch (e) { /* one bad row never stops the others */ }
+  });
+}
+/** A worker's "started" / "done" report about one known job (GC Reports row, Sure yes). */
+function boardFromWorker(j, kind, worker) {
+  try {
+    const x = hqForTracker(j, hqRows());
+    if (!x) return;
+    const ch = {};
+    if (blank(x.r[HQC.workers]) && j.worker) ch.workers = j.worker;
+    if (kind === 'started') Object.assign(ch, startChanges(x));
+    if (kind === 'done') { const s = doneSuggestion(x, todayYmd(), worker + ' said done in WhatsApp'); if (s) ch.suggest = s; }
+    hqSet(x, ch, worker + ' said ' + kind + ' in WhatsApp');
+  } catch (e) { /* the GC Reports row is already written; the board can wait */ }
+}
+
+/* ---------- photos ---------- */
+/** Who may file photos: an admin (anywhere) or a worker in Workers (Floor 1 group only). '' = nobody. */
+function photoSender(m, inGroup) {
+  const admin = adminName(m.fromJid) || adminName(m.fromAlt) || adminName(m.from);
+  if (admin) return 'A' + admin;
+  if (!inGroup) return '';
+  let workers;
+  try { workers = trackerWorkers(); } catch (e) { return ''; }
+  const w = workerFor(m, workers);
+  return w ? 'W' + w : '';
+}
+const memKey = who => 'PHOTOJOB_' + who.replace(/\W/g, '_');
+const waitKey = who => 'PHOTOWAIT_' + who.replace(/\W/g, '_');
+function remember(who, wo) { P().setProperty(memKey(who), JSON.stringify({ wo: String(wo).trim(), t: Date.now() })); }
+function recall(who) {
+  try {
+    const v = JSON.parse(P().getProperty(memKey(who)) || 'null');
+    return v && Date.now() - v.t < PHOTO_MEMORY_MINUTES * 60000 ? v.wo : '';
+  } catch (e) { return ''; }
+}
+function folderIdOf(url) { return (String(url || '').match(/\/folders\/([A-Za-z0-9_-]{10,})/) || [])[1] || ''; }
+/** Moves the files into the job's Drive Folder; Docs Status Missing → Partial. Returns the note for WhatsApp Inbox. */
+function fileToJob(x, files, who) {
+  const fid = folderIdOf(x.r[HQC.folder]);
+  if (!fid) return ' | not filed: ' + x.r[HQC.wo] + ' has no Drive Folder';
+  const folder = DriveApp.getFolderById(fid);
+  files.forEach(f => f.moveTo(folder));
+  const ch = {};
+  if (blank(x.r[HQC.docs]) || String(x.r[HQC.docs]).trim() === 'Missing') ch.docs = 'Partial';
+  hqSet(x, ch, 'Photos from ' + who.slice(1) + ' in WhatsApp');
+  audit('Work Order', x.r[HQC.wo], 'Photos added', String(files.length), 'From ' + who.slice(1) + ' in WhatsApp, moved into the job\'s Drive folder');
+  remember(who, x.r[HQC.wo]);
+  return ' | filed in ' + x.r[HQC.wo];
+}
+/** Photos waiting for a caption (an album's caption can arrive after its first photos). */
+function takeWaiting(who) {
+  const list = JSON.parse(P().getProperty(waitKey(who)) || '[]').filter(w => Date.now() - w.t < PHOTO_WAIT_MINUTES * 60000);
+  P().setProperty(waitKey(who), '[]');
+  return list.map(w => { try { return DriveApp.getFileById(w.id); } catch (e) { return null; } }).filter(Boolean);
+}
+function photoFiling(m, file, inGroup) {
+  if (['image', 'video'].indexOf(m.type) === -1) return '';
+  const who = photoSender(m, inGroup);
+  if (!who) return ' | not filed (not an admin or worker)';
+  let rows;
+  try { rows = hqRows(); } catch (e) { return ' | not filed (HQ unreadable)'; }
+  let x = m.text ? hqForText(m.text, rows) : null;
+  if (!x) { const wo = recall(who); if (wo) x = rows.filter(y => String(y.r[HQC.wo]).trim() === wo)[0] || null; }
+  if (!x) {
+    const list = JSON.parse(P().getProperty(waitKey(who)) || '[]').filter(w => Date.now() - w.t < PHOTO_WAIT_MINUTES * 60000);
+    list.push({ id: file.getId(), t: Date.now() });
+    P().setProperty(waitKey(who), JSON.stringify(list.slice(-30)));
+    return ' | not filed yet: no job named (put the WO # or street in the caption)';
+  }
+  return fileToJob(x, takeWaiting(who).concat([file]), who);
+}
+/** A text naming one job ("2501 Woodland", "F1-261209-03") from an admin or worker: the next photos go there. */
+function rememberNamedJob(m, inGroup) {
+  const x = hqForText(m.text, hqRows());
+  if (!x) return;
+  const who = photoSender(m, inGroup);
+  if (!who) return;
+  remember(who, x.r[HQC.wo]);
+  const waiting = takeWaiting(who);
+  if (waiting.length) fileToJob(x, waiting, who);
 }
 
 /** Run once from the editor. Logs which tracker and group are set, and every tracker id ever opened (test 17). */
