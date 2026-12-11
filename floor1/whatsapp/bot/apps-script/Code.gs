@@ -284,7 +284,11 @@ function streetOnly(addr) {
   return String(addr || '').split(',')[0].replace(/\s*(#|\bapt\b\.?|\bunit\b|\bste\b\.?|\bsuite\b|\bfl\b\.?|\bfloor\b).*$/i, '').trim();
 }
 function houseNo(j) { return (String(j.street || '').match(/^\d+/) || [''])[0]; }
-function namesOf(field) { return String(field || '').split(/\s*(?:&|,|\/|\band\b)\s*/i).map(s => s.trim()).filter(Boolean); }
+function namesOf(field) { return String(field || '').split(/\s*(?:&|,|\band\b)\s*|\s+\/\s+|\/(?!Punch)/i).map(s => personName(s.trim())).filter(Boolean); }
+/** One person, one name: the team types "Luis Refinish" (name + trade) by hand, in Assigned Worker and in Workers.
+ *  A trailing trade word is dropped, so "Luis Refinish" is Luis (Adrian, Dec 11). A name that is only a trade stays as it is. */
+const TRADE_WORDS = /\s+(?:refinish(?:ing)?|paint(?:\/punch)?|punch|cleaning|cleaner|flooring)$/i;
+function personName(n) { const s = String(n || '').trim().replace(/\s+/g, ' '); const p = s.replace(TRADE_WORDS, ''); return p || s; }
 /** "WO 4985-1", or for a row with no WO yet: "the Cleaning job at 8835 Fontana Ln" */
 function label(j) { return j.wo !== '-' ? 'WO ' + j.wo : 'the ' + (j.trade || 'unnamed') + ' job' + (j.street ? ' at ' + j.street : ''); }
 
@@ -312,8 +316,18 @@ function trackerJobs() {
   return { byKey: byKey, dupes: dupes };
 }
 function trackerWorkers() {
-  return readTrackerTab('Workers').slice(1).filter(r => String(r[0]).trim())
-    .map(r => ({ name: String(r[0]).trim(), phone: digits(r[2]), active: String(r[3]).trim().toUpperCase() !== 'FALSE' }));
+  const list = readTrackerTab('Workers').slice(1).filter(r => String(r[0]).trim())
+    .map(r => ({ name: personName(r[0]), phone: digits(r[2]), active: String(r[3]).trim().toUpperCase() !== 'FALSE' }));
+  // "Luis" and "Luis Refinish" rows are one person when the phones agree (or one row has none): keep one row.
+  // Two different phones under one name stay two rows, so tags and reports stay blocked as unclear.
+  const out = [];
+  list.forEach(w => {
+    const o = out.find(x => x.name === w.name && (!x.phone || !w.phone || x.phone === w.phone));
+    if (!o) { out.push(w); return; }
+    o.phone = o.phone || w.phone;
+    o.active = o.active || w.active;
+  });
+  return out;
 }
 const FIELDS = ['wo', 'client', 'street', 'trade', 'worker', 'status', 'state', 'scheduled', 'link'];
 const same = (a, b) => !!a && !!b && FIELDS.every(f => f === 'scheduled' ? dayKey(a[f]) === dayKey(b[f]) : String(a[f] || '') === String(b[f] || ''));

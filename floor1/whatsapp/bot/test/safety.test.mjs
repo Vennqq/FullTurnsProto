@@ -623,6 +623,35 @@ test('26. Email for an address + trade already in Work Orders (or finished in th
   assert.equal(env.queueRows()[4][11], 'Skipped');
 });
 
+test('Luis Refinish = Luis (Adrian, Dec 11): tagged as @Luis, and his started/done messages match a job assigned to either name', () => {
+  const W = (rows) => rows.concat([['Bryan', 'Paint', '14105550102', 'TRUE']]);
+  const setups = {
+    'Workers has Luis and Luis Refinish (same phone)': W([['Luis', 'Paint', '14105550101', 'TRUE'], ['Luis Refinish', 'Refinish', '14105550101', 'TRUE']]),
+    'Workers has only Luis Refinish': W([['Luis Refinish', 'Refinish', '14105550101', 'TRUE']]),
+    'Workers has only Luis': W([['Luis', 'Paint', '14105550101', 'TRUE']]),
+  };
+  for (const [name, workers] of Object.entries(setups)) {
+    const env = fresh({ workers });
+    env.addRow({ wo: '4985-1', client: 'Better MGMT', address: '1808 Walbrook Ave, Baltimore MD 21217', worker: 'Luis Refinish', status: 'Assigned' });
+    env.addRow({ wo: '4985-2', client: 'Better MGMT', address: '12 Park Gate Rd', worker: 'Luis', status: 'Assigned' });
+    env.settle();
+    assert.deepEqual(env.posts(), ['@Luis new job WO 4985-1: 1808 Walbrook Ave. Photos: not added yet.',
+      '@Luis new job WO 4985-2: 12 Park Gate Rd. Photos: not added yet.'], name);
+    assert.ok(env.outboxRows().every(r => JSON.stringify(JSON.parse(r[12]).mentions) === JSON.stringify([{ name: 'Luis', jid: '90000000000101@lid' }])), name);
+    assert.equal(ho(env, 'Task Master', 'Unclear tracker row: worker not in Workers').length, 0, name);
+    env.say(LUIS, 'started 1808 Walbrook');                      // the "Luis Refinish" job
+    env.say(LUIS, 'done 12 Park Gate');                          // the "Luis" job
+    env.say(LUIS, 'done na');                                    // two open jobs, both his → not sure which
+    assert.deepEqual(plain(env.gcRows().map(r => [r[1], r[2], r[3], r[7]])),
+      [['Luis', 'started', '4985-1', 'yes'], ['Luis', 'done', '4985-2', 'yes'], ['Luis', 'done', '', 'no']], name);
+  }
+  // Two different phones under the one name → still unclear: an admin is asked, nobody is guessed
+  const env = fresh({ workers: [['Luis', 'Paint', '14105550101', 'TRUE'], ['Luis Refinish', 'Refinish', '14105550199', 'TRUE']] });
+  withJob(env, { worker: 'Luis Refinish', status: 'Assigned' });
+  assert.equal(ho(env, 'Task Master', 'Unclear tracker row: worker not in Workers').length, 1);
+  assert.ok(env.posts()[0].includes('(worker not found in Workers, please check)'));
+});
+
 test('17. After the whole test: the TEST COPY is the only tracker that was opened', () => {
   assert.ok(all.length > 10);
   for (const env of all) {
