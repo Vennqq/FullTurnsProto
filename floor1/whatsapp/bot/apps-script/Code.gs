@@ -839,12 +839,19 @@ function saveMedia(m) {
  *                            Scheduled → Active, only in the same step that fills Date Started.
  *  - Suggestion (W)        ← "DONE|yyyy-MM-dd|why" when a worker says done or the tracker shows Completed / Invoiced / Paid.
  *                            The board shows "Done? Confirm"; David's click sets Completed. "Not yet" writes "NO|date".
- *  - Photos / videos       ← sent by an admin (group or direct) or a worker (group): moved into the job's Drive Folder (P),
+ *  - Photos / videos       ← sent in the Floor 1 group (GROUP_ID) by an admin or a worker: moved into the job's Drive Folder (P),
  *                            Docs Status Missing → Partial. The job comes from the caption (WO # or house number + street),
  *                            or the last job that sender named in the past 30 minutes. Photos that arrive before the
  *                            caption (albums) wait 10 minutes for it.
  * A job is matched only when exactly ONE open HQ row fits; otherwise nothing is written.
+ * Switch: HQ Config BOARD_FILL = OFF | DRY_RUN | ON (missing = DRY_RUN, anything else = OFF). DRY_RUN writes only Audit Log rows
+ * ("Would set ...", "Would move N photos") and leaves photos in WhatsApp Uploads. Never writes the tracker. Copies no message text:
+ * only worker names (from the tracker), dates, fixed words and Drive files.
  */
+function boardMode() {
+  const v = String(configValue('BOARD_FILL') || '').trim().toUpperCase();
+  return v === '' ? 'DRY_RUN' : (v === 'ON' || v === 'DRY_RUN' ? v : 'OFF');
+}
 const HQC = { wo: 0, client: 1, address: 2, unit: 3, started: 7, finished: 8, workers: 9, status: 10, docs: 11, folder: 15, updated: 20, by: 21, suggest: 22 };
 const HQ_CLOSED = ['Past Finished', 'Cancelled'];
 const HQ_DONE = ['Completed', 'Invoiced', 'Past Finished', 'Cancelled'];
@@ -859,7 +866,7 @@ function hqSheet() { return HQ().getSheetByName('Work Orders'); }
 function hqRows() {
   const sh = hqSheet();
   if (!sh) return [];
-  if (String(sh.getRange(1, HQC.suggest + 1).getValue()).trim() !== 'Suggestion') sh.getRange(1, HQC.suggest + 1).setValue('Suggestion');
+  if (boardMode() === 'ON' && String(sh.getRange(1, HQC.suggest + 1).getValue()).trim() !== 'Suggestion') sh.getRange(1, HQC.suggest + 1).setValue('Suggestion');
   return sh.getDataRange().getValues().slice(1).map((r, i) => ({ row: i + 2, r: r }))
     .filter(x => !blank(x.r[HQC.wo]) && HQ_CLOSED.indexOf(String(x.r[HQC.status]).trim()) === -1);
 }
@@ -905,6 +912,10 @@ function hqForText(raw, rows) {
 function hqSet(x, changes, note) {
   const keys = Object.keys(changes);
   if (!keys.length) return [];
+  const mode = boardMode();
+  if (mode === 'OFF') return [];
+  const NAMES0 = { started: 'Date Started', workers: 'Assigned Workers', status: 'Status', docs: 'Docs Status', suggest: 'Suggestion' };
+  if (mode === 'DRY_RUN') { keys.forEach(c => audit('Work Order', x.r[HQC.wo], 'Would set ' + (NAMES0[c] || c), String(changes[c]).replace(/^'/, ''), 'BOARD_FILL dry run. ' + note)); return []; }
   const sh = hqSheet();
   if (String(sh.getRange(x.row, 1).getValue()).trim() !== String(x.r[HQC.wo]).trim()) return [];   // row moved: skip this time
   const NAMES = { started: 'Date Started', workers: 'Assigned Workers', status: 'Status', docs: 'Docs Status', suggest: 'Suggestion' };
@@ -964,11 +975,11 @@ function boardFromWorker(j, kind, worker) {
 }
 
 /* ---------- photos ---------- */
-/** Who may file photos: an admin (anywhere) or a worker in Workers (Floor 1 group only). '' = nobody. */
+/** Who may file photos: an admin or a worker in Workers, and only in the Floor 1 group. '' = nobody. */
 function photoSender(m, inGroup) {
+  if (!inGroup) return '';                                          // the Floor 1 group (GROUP_ID) only: never a private chat or another group
   const admin = adminName(m.fromJid) || adminName(m.fromAlt) || adminName(m.from);
   if (admin) return 'A' + admin;
-  if (!inGroup) return '';
   let workers;
   try { workers = trackerWorkers(); } catch (e) { return ''; }
   const w = workerFor(m, workers);
@@ -988,6 +999,12 @@ function folderIdOf(url) { return (String(url || '').match(/\/folders\/([A-Za-z0
 function fileToJob(x, files, who) {
   const fid = folderIdOf(x.r[HQC.folder]);
   if (!fid) return ' | not filed: ' + x.r[HQC.wo] + ' has no Drive Folder';
+  const mode = boardMode();
+  remember(who, x.r[HQC.wo]);
+  if (mode !== 'ON') {
+    if (mode === 'DRY_RUN') audit('Work Order', x.r[HQC.wo], 'Would move photos', String(files.length), 'BOARD_FILL dry run. From ' + who.slice(1) + ' in the Floor 1 group; left in WhatsApp Uploads');
+    return ' | not filed (BOARD_FILL ' + mode + '), would go to ' + x.r[HQC.wo];
+  }
   const folder = DriveApp.getFolderById(fid);
   files.forEach(f => f.moveTo(folder));
   const ch = {};

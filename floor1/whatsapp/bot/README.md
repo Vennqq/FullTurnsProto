@@ -13,8 +13,10 @@ Fills EMPTY boxes on the Floor 1 Boards; never overwrites what a person typed. A
 - **Assigned Workers** ← the tracker's Assigned Worker, once the row looks the same on two reads.
 - **Date Started** ← a worker says "started" / "on site" in the group, or the tracker shows In Progress. Status Needs Scheduling / Scheduled → Active in the same step.
 - **Done?** ← a worker says "done", or the tracker shows Completed/Invoiced/Paid: writes HQ column W `Suggestion` = `DONE|date|why`. David clicks **Confirm done** on the board (Status Completed + Date Finished) or **Not yet** (`NO|date`, no new Done? that day).
-- **Photos / videos** from an admin (group or straight to the bot) or a worker (group): moved from WhatsApp Uploads into the job's Drive Folder; Docs Status Missing → Partial. The job comes from the caption (WO # or "2501 Woodland"), or the last job that sender named in the past 30 minutes. Photos sent before the caption wait 10 minutes for it. Unmatched photos stay in WhatsApp Uploads (WhatsApp Inbox note says why).
-- Tests: `test/boardfill.test.mjs` (8 cases).
+- **Photos / videos** sent in the Floor 1 group (GROUP_ID only; private chats and other groups are never used) by an admin or a worker: moved from WhatsApp Uploads into the job's Drive Folder; Docs Status Missing → Partial. The job comes from the caption (WO # or "2501 Woodland"), or the last job that sender named in the past 30 minutes. Photos sent before the caption wait 10 minutes for it. Unmatched photos stay in WhatsApp Uploads (WhatsApp Inbox note says why).
+- **Switch:** HQ Config `BOARD_FILL` = OFF / DRY_RUN / ON (missing = DRY_RUN). DRY_RUN writes only "Would ..." Audit Log rows and moves no photo. Stays DRY_RUN until Adrian approves.
+- **Copies no message text:** only worker names from the tracker, dates, fixed words and the photo files themselves. Captions are used only to pick the job.
+- Tests: `test/boardfill.test.mjs` (10 cases).
 
 ## Settings (Apps Script → Project Settings → Script Properties)
 | Property | Value |

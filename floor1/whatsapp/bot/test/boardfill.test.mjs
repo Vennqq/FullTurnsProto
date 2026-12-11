@@ -14,7 +14,7 @@ const HQ_JOBS = () => [
   hqRow({ wo: 'F1-261209-05', client: 'Moravia Park Apartments', address: '4409 Moravia Rd, Baltimore, MD 21206', unit: 'Unit 8', status: 'Needs Scheduling', docs: 'Missing', folder: F('FolderMoravia08') }),
   hqRow({ wo: 'F1-261209-09', client: 'The Mount Washington Group', address: '8871 Fontana', status: 'Scheduled', workers: 'Bryan', docs: 'Missing', folder: F('FolderFontana01') }),
 ];
-function env() { const e = makeEnv({ hqWorkOrders: HQ_JOBS() }); assert.equal(e.tick(), 'seeded'); return e; }
+function env(board = 'ON') { const e = makeEnv({ hqWorkOrders: HQ_JOBS() }); if (board) e.setConfig('BOARD_FILL', board); assert.equal(e.tick(), 'seeded'); return e; }
 const row = (e, wo) => e.hqWO().find(r => r[0] === wo);
 const photo = (e, sendFn, from, caption = '') => sendFn(from, caption, { type: 'image', media: 'AAAA', mime: 'image/jpeg' });
 
@@ -76,15 +76,15 @@ test('Board 4. Tracker Completed → Done? once; not when the board already says
   assert.equal(row(e, 'WO-4985-1')[HQC.suggest], '');
 });
 
-test('Board 5. David sends a photo captioned "2501 Woodland" straight to the bot → in that job\'s Drive folder, Docs Partial; the next photos without a caption follow', () => {
+test('Board 5. David sends a photo captioned "2501 Woodland" in the Floor 1 group → in that job\'s Drive folder, Docs Partial; the next photos without a caption follow', () => {
   const e = env();
-  photo(e, e.dm, DAVID, '2501 Woodland before');
-  photo(e, e.dm, DAVID);
-  photo(e, e.dm, DAVID);
+  photo(e, e.say, DAVID, '2501 Woodland before');
+  photo(e, e.say, DAVID);
+  photo(e, e.say, DAVID);
   assert.equal(e.inFolder('FolderWoodland01').length, 3);
   assert.equal(row(e, 'F1-261209-03')[HQC.docs], 'Partial');
   assert.match(e.hq.getSheetByName('WhatsApp Inbox').rows.at(-1)[10], /filed in F1-261209-03/);
-  assert.equal(e.outboxRows().length, 0, 'never answers a direct message');
+  assert.equal(e.outboxRows().length, 0, 'photos get no reply');
 });
 
 test('Board 6. Album: photos before the caption wait, then go with it; a text naming the WO # also works', () => {
@@ -94,20 +94,24 @@ test('Board 6. Album: photos before the caption wait, then go with it; a text na
   assert.equal(e.inFolder('FolderWalbrook01').length, 0);
   photo(e, e.say, DAVID, 'WO-4985-1 after');
   assert.equal(e.inFolder('FolderWalbrook01').length, 3);
-  e.dm(DAVID, 'F1-261209-09');
-  photo(e, e.dm, DAVID);
+  e.say(DAVID, 'F1-261209-09');
+  photo(e, e.say, DAVID);
   assert.equal(e.inFolder('FolderFontana01').length, 1);
 });
 
-test('Board 7. Not filed: a stranger\'s photo, a worker\'s photo sent directly (not in the group), and "4409 Moravia" (two units) until the unit is given', () => {
+test('Board 7. Not filed: anything sent privately to the bot (even by David), a stranger\'s photo, and "4409 Moravia" (two units) until the unit is given', () => {
   const e = env();
-  photo(e, e.dm, STRANGER, '2501 Woodland');
+  photo(e, e.dm, DAVID, '2501 Woodland');
   photo(e, e.dm, '14105550101', '2501 Woodland');
+  photo(e, e.say, STRANGER, '2501 Woodland');
+  e.dm(DAVID, '2501 Woodland');
+  photo(e, e.say, DAVID);
   assert.equal(e.inFolder('FolderWoodland01').length, 0);
+  assert.equal(e.inFolder('FolderWoodland01').length, 0, 'a private message names no job either');
   photo(e, e.say, DAVID, '4409 Moravia');
   assert.equal(e.inFolder('FolderMoravia08').length + e.inFolder('FolderMoravia11').length, 0);
   photo(e, e.say, DAVID, '4409 Moravia unit 8');
-  assert.equal(e.inFolder('FolderMoravia08').length, 2, 'the waiting photo goes too');
+  assert.equal(e.inFolder('FolderMoravia08').length, 3, 'the photos waiting for a caption go too');
   assert.equal(e.inFolder('FolderMoravia11').length, 0);
 });
 
@@ -116,4 +120,38 @@ test('Board 8. A worker in the group sends a photo captioned with their job → 
   photo(e, e.say, LUIS, '1808 walbrook kitchen');
   assert.equal(e.inFolder('FolderWalbrook01').length, 1);
   assert.deepEqual(e.trackerWrites, []);
+});
+
+test('Board 9. BOARD_FILL missing = DRY_RUN: nothing written to HQ Work Orders, no photo moved, only "Would ..." Audit Log rows; OFF = nothing at all', () => {
+  const e = env(null);
+  const before = JSON.stringify(e.hqWO());
+  e.addRow({ wo: '4985-1', client: 'Better MGMT', address: '1808 Walbrook Ave', worker: 'Luis', status: 'Assigned' });
+  e.settle();
+  e.say(LUIS, 'started 1808 Walbrook');
+  e.say(LUIS, 'done 1808 Walbrook');
+  photo(e, e.say, DAVID, '2501 Woodland');
+  assert.equal(JSON.stringify(e.hqWO()), before, 'HQ Work Orders unchanged (not even the W header)');
+  assert.equal(e.inFolder('FolderWoodland01').length, 0);
+  const would = e.audit().filter(a => /^Would /.test(a[4])).map(a => a[3] + ' ' + a[4] + ' ' + a[6]);
+  assert.ok(would.includes('WO-4985-1 Would set Assigned Workers Luis'));
+  assert.ok(would.includes('WO-4985-1 Would set Date Started ' + TODAY));
+  assert.ok(would.some(w => w.startsWith('WO-4985-1 Would set Suggestion DONE|')));
+  assert.ok(would.includes('F1-261209-03 Would move photos 1'));
+  const off = env('OFF');
+  photo(off, off.say, DAVID, '2501 Woodland');
+  off.say(LUIS, 'started 1808 Walbrook');
+  assert.equal(off.audit().filter(a => /^Would /.test(a[4])).length, 0);
+  assert.equal(off.inFolder('FolderWoodland01').length, 0);
+  assert.deepEqual(e.trackerWrites, []);
+});
+
+test('Board 10. Nothing a person typed is copied: a caption or message with a code, phone number or price never reaches HQ Work Orders or the Audit Log', () => {
+  const e = env();
+  e.addRow({ wo: '4985-1', client: 'Better MGMT', address: '1808 Walbrook Ave', worker: 'Luis', status: 'Assigned' });
+  e.settle();
+  photo(e, e.say, DAVID, '2501 Woodland lockbox 4521 call 443-555-0199 $350');
+  e.say(LUIS, 'done 1808 Walbrook code 4521 tenant 443-555-0199 $1,300');
+  const hqText = JSON.stringify(e.hqWO()) + JSON.stringify(e.audit());
+  for (const bad of ['4521', '443-555-0199', '$350', '1,300', 'lockbox', 'tenant']) assert.ok(!hqText.includes(bad), bad);
+  assert.equal(e.inFolder('FolderWoodland01').length, 1);
 });
