@@ -302,6 +302,21 @@ test('Empty Property Address (e.g. 641-1) → posted without the street, not blo
   assert.equal(env.flags().length, 0);
 });
 
+test('Scheduled Date "Dec 10, 2026" (the record tab turns it into a Date) → ONE "Scheduled date set", never repeated "changed" handoffs', () => {
+  const env = fresh();
+  const i = withJob(env, { worker: 'Luis', status: 'Assigned', scheduled: 'Dec 10, 2026' });
+  for (let k = 0; k < 6; k++) env.tick();
+  assert.equal(ho(env, 'Calendar Manager', 'Scheduled date set').length, 1);
+  assert.equal(ho(env, 'Calendar Manager', 'Scheduled date changed').length, 0);
+  // a record row already saved as a Date by the old code is read back as the same day
+  const rec = env.hq.getSheetByName('WhatsApp Posted').rows.find(r => r[1] === '4985-1');
+  rec[8] = new Date('Dec 10, 2026 01:00');
+  for (let k = 0; k < 4; k++) env.tick();
+  assert.equal(ho(env, 'Calendar Manager', 'Scheduled date changed').length, 0);
+  env.edit(i, { scheduled: 'Dec 12, 2026' }); env.settle(); env.tick(); env.tick();   // a real change: one handoff
+  assert.equal(ho(env, 'Calendar Manager', 'Scheduled date changed').length, 1);
+});
+
 /* ---------- the other code checks ---------- */
 
 test('First run remembers everything silently; DRY_RUN is the default and only writes the Audit Log', () => {

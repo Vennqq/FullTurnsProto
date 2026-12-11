@@ -7,8 +7,10 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const CODE_PATH = path.join(here, '..', 'apps-script', 'Code.gs');
 
+/** Like Google Sheets on a typed value: a leading ' means "keep as text" (and is dropped); "Dec 10, 2026" becomes a Date. */
+const asSheets = v => typeof v !== 'string' ? v : v.startsWith("'") ? v.slice(1) : /^[A-Z][a-z]{2} \d{1,2}, \d{4}$/.test(v) ? new Date(v + ' 01:00') : v;
 class Sheet {
-  constructor(name, rows) { this.name = name; this.rows = rows.map(r => r.slice()); }
+  constructor(name, rows, typed) { this.name = name; this.rows = rows.map(r => r.slice()); this.typed = !!typed; }
   width() { return Math.max(1, ...this.rows.map(r => r.length)); }
   getDataRange() { return this.getRange(1, 1, Math.max(this.rows.length, 1), this.width()); }
   getRange(a, c, nr = 1, nc = 1) {
@@ -21,19 +23,20 @@ class Sheet {
       const v = (sh.rows[a - 1 + i] || [])[c - 1 + j]; return v === undefined ? '' : v; }));
     const set = vals => vals.forEach((row, i) => row.forEach((v, j) => {
       while (sh.rows.length < a + i) sh.rows.push([]);
-      sh.rows[a - 1 + i][c - 1 + j] = v; }));
+      sh.rows[a - 1 + i][c - 1 + j] = sh.typed ? asSheets(v) : v; }));
     return {
       getValues: get, getDisplayValues: () => get().map(r => r.map(String)),
       setValues: set, setValue: v => set([[v]]), getValue: () => get()[0][0],
     };
   }
-  appendRow(r) { this.rows.push(r.slice()); }
+  appendRow(r) { this.rows.push(this.typed ? r.map(asSheets) : r.slice()); }
   getLastRow() { return this.rows.length; }
 }
 class Book {
-  constructor(tabs) { this.tabs = {}; for (const [k, v] of Object.entries(tabs)) this.tabs[k] = new Sheet(k, v); }
+  constructor(tabs, typed) { this.typed = !!typed; this.tabs = {}; for (const [k, v] of Object.entries(tabs)) this.tabs[k] = new Sheet(k, v, typed); }
   getSheetByName(n) { return this.tabs[n] || null; }
-  insertSheet(n) { this.tabs[n] = new Sheet(n, []); return this.tabs[n]; }
+  insertSheet(n) { this.tabs[n] = new Sheet(n, [], this.typed); return this.tabs[n]; }
+  getSpreadsheetTimeZone() { return 'America/New_York'; }
   getName() { return 'fake'; }
 }
 
@@ -55,7 +58,7 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
     'WhatsApp Outbox': [['Msg ID', 'Created At', 'To', 'To Name', 'Text', 'Reference', 'Created By', 'Approval', 'Status', 'Sent At', 'WA Id', 'Error', 'Extra']],
     'WhatsApp Contacts': [['Phone', 'LID', 'Name', 'Role', 'Last Seen', 'Notes']],
     'Job Suggestions Queue': [['Time', 'Client', 'Property Address', 'Unit', 'Trade', 'Scope', 'Email link', 'From', 'Sure', 'Sender email', 'Gmail thread id', 'Status', 'Result']],
-  });
+  }, true);                                                       // HQ behaves like Sheets: typed values become dates
   const WO_HEAD = ['WO #', 'Date Received', 'Client', 'Property Address', 'Unit', 'Scope of Work', 'Trade', 'Assigned Worker', 'Assigned By', 'Status', 'Scheduled Date', 'Completed Date', 'Posted to WhatsApp', 'Invoice #', 'Email', 'Notes', 'Bot Notes'];
   const tr = new Book({
     'Work Orders': [['WO #', 'Date Received', 'Client', 'Property Address', 'Unit', 'Scope of Work', 'Trade', 'Assigned Worker', 'Assigned By', 'Status', 'Scheduled Date', 'Completed Date', 'Posted to WhatsApp', 'Invoice #', 'Email', 'Notes', 'Bot Notes']],

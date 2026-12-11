@@ -313,7 +313,24 @@ function trackerWorkers() {
     .map(r => ({ name: String(r[0]).trim(), phone: digits(r[2]), active: String(r[3]).trim().toUpperCase() !== 'FALSE' }));
 }
 const FIELDS = ['wo', 'client', 'street', 'trade', 'worker', 'status', 'state', 'scheduled', 'link'];
-const same = (a, b) => !!a && !!b && FIELDS.every(f => String(a[f] || '') === String(b[f] || ''));
+const same = (a, b) => !!a && !!b && FIELDS.every(f => f === 'scheduled' ? dayKey(a[f]) === dayKey(b[f]) : String(a[f] || '') === String(b[f] || ''));
+/** One date, one key: "Dec 10, 2026", "12/10/2026", "2026-12-10" and a Date the sheet made from them all give "2026-12-10".
+ *  (The record tab used to turn "Dec 10, 2026" into a Date, so every read looked like a new date: Handoffs flood, Dec 11.) */
+const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+function dayKey(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, hqTimeZone(), 'yyyy-MM-dd');
+  const s = String(v || '').trim();
+  const p2 = n => ('0' + n).slice(-2);
+  let m = s.match(/^(?:[A-Za-z]{3},?\s+)?([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})/);
+  if (m && MONTHS[m[1].toLowerCase()]) return m[3] + '-' + p2(MONTHS[m[1].toLowerCase()]) + '-' + p2(m[2]);
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (m) return m[3] + '-' + p2(m[1]) + '-' + p2(m[2]);
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return m[1] + '-' + m[2] + '-' + m[3];
+  return s;
+}
+function hqTimeZone() { try { return HQ().getSpreadsheetTimeZone() || TZ; } catch (e) { return TZ; } }
+const asText = v => v instanceof Date ? dayKey(v) : v;               // a cell the sheet turned into a Date, read back as text
 
 /* Record tab "WhatsApp Posted". Told = the workers Floor 1 has told to go (and not yet told "you're off"). */
 const REC_HEAD = ['Key', 'WO #', 'Client', 'Street', 'Trade', 'Worker', 'Status', 'State', 'Scheduled', 'Link', 'Told', 'Pending', 'Last Action At', 'Last Action'];
@@ -326,8 +343,8 @@ function loadRecord() {
   for (let i = 1; i < rows.length; i++) {
     const r = rows[i]; if (!r[0] || r[0] === 'Key') continue;
     let pending = null; try { pending = r[11] ? JSON.parse(r[11]) : null; } catch (e) { pending = null; }
-    map[r[0]] = { row: i + 1, pending: pending, confirmed: r[7] ? { key: r[0], wo: r[1], client: r[2], street: r[3], trade: r[4], worker: r[5],
-      status: r[6], state: r[7], scheduled: r[8], link: r[9], told: r[10] } : null };
+    map[r[0]] = { row: i + 1, pending: pending, confirmed: r[7] ? { key: r[0], wo: asText(r[1]), client: r[2], street: r[3], trade: r[4], worker: r[5],
+      status: r[6], state: r[7], scheduled: asText(r[8]), link: r[9], told: r[10] } : null };
   }
   return { sh: sh, map: map };
 }
@@ -336,7 +353,8 @@ function saveRec(rec, key, confirmed, pending, action) {
   const c = confirmed || {};
   const old = e.row ? rec.sh.getRange(e.row, 13, 1, 2).getValues()[0] : ['', ''];
   const row = [key, c.wo || '', c.client || '', c.street || '', c.trade || '', c.worker || '', c.status || '', c.state || '', c.scheduled || '',
-    c.link || '', c.told || '', pending ? JSON.stringify(pending) : '', action ? fmt(new Date()) : old[0], action || old[1]];
+    c.link || '', c.told || '', pending ? JSON.stringify(pending) : '', action ? fmt(new Date()) : old[0], action || old[1]]
+    .map((v, i) => i <= 10 && v !== '' ? "'" + v : v);              // stored as plain text: the sheet must not turn "Dec 10, 2026" or "4985-1" into a date
   if (e.row) rec.sh.getRange(e.row, 1, 1, REC_HEAD.length).setValues([row]);
   else { rec.sh.appendRow(row); e.row = rec.sh.getLastRow(); }
   rec.map[key] = { row: e.row, confirmed: confirmed, pending: pending };
@@ -463,7 +481,7 @@ function act(before, j, ctx) {
       ho('Calendar Manager', 'Step confirmed', facts + ': ' + j.worker + ' goes now (Waiting to ' + j.status + '). Confirm it on the calendar.');
     }
   }
-  if ((j.scheduled || '') !== (b.scheduled || '') && j.scheduled) ho('Calendar Manager', b.scheduled ? 'Scheduled date changed' : 'Scheduled date set', facts + ': scheduled ' + (b.scheduled || 'none') + ' to ' + j.scheduled + '.');
+  if (dayKey(j.scheduled) !== dayKey(b.scheduled) && j.scheduled) ho('Calendar Manager', b.scheduled ? 'Scheduled date changed' : 'Scheduled date set', facts + ': scheduled ' + (b.scheduled || 'none') + ' to ' + j.scheduled + '.');
   if (j.status !== b.status) {
     if (j.status === 'Completed') ho('Bookkeeper', 'Job completed', facts + ' is Completed in the tracker. Note it is ready to invoice.');
     if (j.status === 'Invoiced' || j.status === 'Paid') ho('Bookkeeper', 'Job ' + j.status.toLowerCase(), facts + ' is ' + j.status + ' in the tracker. Record only; never tick anything in the tracker.');
