@@ -36,9 +36,10 @@
  * DEC 14 PLAN (Adrian): NO WHATSAPP AT ALL. The Railway service is shut down on purpose and HQ Config WHATSAPP_POSTING
  * is OFF. setup() removes the 1-minute trackerTick trigger (posts, GC Reports, board fill) and installs only:
  *  - jobSuggestionsTick every 5 minutes: the Job Suggestions Queue → the real tracker's "Job Suggestions" (suggestTick).
- *    The Full Turns bot adds those rows to Work Orders AUTOMATICALLY (Sure yes = Needs Assignment, Sure no = Needs Review).
+ *    The Full Turns bot adds Sure yes rows to Work Orders AUTOMATICALLY (Needs Assignment). Sure no rows wait in
+ *    Job Suggestions until a person changes them to yes (Adrian, Dec 14 revised).
  *  - checkFullTurnsBot every 30 minutes: reads the real tracker's "Bot Status" (B2 last check in ms, B3 problem) and
- *    emails ALERT_TO once per change (stopped / problem / ok). Read only.
+ *    emails ALERT_TO once per change (stopped / problem / ok). Read only. testFullTurnsAlert: run once by hand after install.
  * The WhatsApp code below stays in the file but nothing calls it on a schedule. Floor 1 never suggests or fills a worker.
  */
 
@@ -750,8 +751,8 @@ function repost(wo) {
  * A "?" anywhere in C, D or E marks a guess: it is removed and Sure becomes "no".
  * This code checks every row and copies it to the "Job Suggestions" tab (A to I only) of SUGGEST_TRACKER_ID (the real
  * tracker) through appendTrackerRow. The "already in the tracker" check reads that tracker's Work Orders + Finished.
- * Dec 14 (Adrian): the Full Turns bot adds every Job Suggestions row to Work Orders AUTOMATICALLY, with no admin tap:
- * Sure yes → Needs Assignment, Sure no → Needs Review. So accuracy matters more: one row per address + unit, a street
+ * Dec 14 (Adrian, revised): the Full Turns bot adds Sure yes rows to Work Orders AUTOMATICALLY (Needs Assignment), with no
+ * admin tap. Sure no rows wait in Job Suggestions until a person changes them to yes. So accuracy matters more: one row per address + unit, a street
  * address is required, anything guessed or an email row without its email link → Sure no. Never a worker. */
 const TRADES = ['Paint/Punch', 'Cleaning', 'Flooring', 'Refinish', 'Other'];
 const QUEUE_HEAD = ['Time', 'Client', 'Property Address', 'Unit', 'Trade', 'Scope', 'Email link', 'From', 'Sure', 'Sender email', 'Gmail thread id', 'Status', 'Result'];
@@ -842,7 +843,7 @@ function suggestTick(mainJobs) {
     const sure = !unsure && raw(8).trim().toLowerCase() === 'yes' ? 'yes' : 'no';
     const ok = appendTrackerRow('Job Suggestions', [fmt(new Date()), s.client, s.address, s.unit, s.trade, scope.text, link, from, sure]);
     if (!ok) { set('New', 'Tracker has no "Job Suggestions" tab yet: will retry'); return 'no tab'; }
-    set('Sent', 'Sent to the tracker (added as ' + (sure === 'yes' ? 'Needs Assignment' : 'Needs Review') + ')'
+    set('Sent', 'Sent to the tracker (' + (sure === 'yes' ? 'Sure yes: added as Needs Assignment' : 'Sure no: waits in Job Suggestions until a person sets yes') + ')'
       + (sure === 'no' && raw(8).trim().toLowerCase() === 'yes' ? ' (Sure set to no: ' + (noLink ? 'no Gmail link' : 'guessed or unclear field') + ')' : '')
       + (scope.removed ? '; ' + scope.removed + ' unsafe part(s) of the scope removed' : ''));
   }
@@ -878,6 +879,11 @@ function checkFullTurnsBot() {
   MailApp.sendEmail(props.getProperty('ALERT_TO'), 'Full Turns bot: ' + state, text);
   props.setProperty('FT_BOT_STATE', state);
   return state;
+}
+
+/** Adrian, Dec 14: run once by hand after installing: proves the email arrives. */
+function testFullTurnsAlert() {
+  MailApp.sendEmail(PropertiesService.getScriptProperties().getProperty('ALERT_TO'), 'TEST: Full Turns bot alert', 'This is only a test. Alerts about the Full Turns bot will arrive here.');
 }
 
 /** HQ tabs the agents write for Job Suggestions; created with their header if missing (setup()). */

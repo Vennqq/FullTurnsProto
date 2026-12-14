@@ -128,7 +128,7 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
   };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(CODE_PATH, 'utf8') +
-    '\n;globalThis.__api = { incoming, outbox, trackerTick, gate, unsafeReasons, postingMode, syncMembers, streetOnly, appendTrackerRow, setStatus, markSent, readTrackerTab, setup, jobSuggestionsTick, checkFullTurnsBot };', ctx);
+    '\n;globalThis.__api = { incoming, outbox, trackerTick, gate, unsafeReasons, postingMode, syncMembers, streetOnly, appendTrackerRow, setStatus, markSent, readTrackerTab, setup, jobSuggestionsTick, checkFullTurnsBot, testFullTurnsAlert };', ctx);
   const api = ctx.__api;
   const cols = { wo: 0, client: 2, address: 3, unit: 4, scope: 5, trade: 6, worker: 7, status: 9, scheduled: 10, completed: 11, notes: 15, botNotes: 16 };
   const wo = tr.getSheetByName('Work Orders').rows;

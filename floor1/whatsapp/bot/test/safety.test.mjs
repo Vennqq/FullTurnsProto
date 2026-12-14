@@ -691,7 +691,7 @@ test('Two trackers: "already in the tracker" is checked against the REAL tracker
   env.queue({ client: 'Autumn Columbia', address: '5317 Columbia Road', unit: 'K', trade: 'Flooring', from: 'Square #002208', link: '' });   // other client spelling
   env.queue({ client: 'Olive Tree', address: '9 Test Copy Ln', trade: 'Cleaning' });
   env.tick();
-  assert.deepEqual(env.queueRows().map(r => r[11] + ': ' + r[12]), ['Skipped: Already in the tracker', 'Skipped: Already in the tracker', 'Sent: Sent to the tracker (added as Needs Assignment)']);
+  assert.deepEqual(env.queueRows().map(r => r[11] + ': ' + r[12]), ['Skipped: Already in the tracker', 'Skipped: Already in the tracker', 'Sent: Sent to the tracker (Sure yes: added as Needs Assignment)']);
   assert.deepEqual(env.realSuggestions().map(r => r[2]), ['9 Test Copy Ln']);
 });
 
@@ -791,14 +791,14 @@ test('Dec 14. jobSuggestionsTick sends queue rows with no WhatsApp at all: no tr
   assert.equal(env.api.jobSuggestionsTick(), 'ok');
   assert.deepEqual(plain(env.realSuggestions().map(r => [r[1], r[2], r[3], r[8]])), [
     ['Olive Tree Management', '8963 Early April Way', 'E', 'yes'], ['TriStar', '300 College Park Dr', '108', 'no']]);
-  assert.deepEqual(env.queueRows().map(r => r[12]), ['Sent to the tracker (added as Needs Assignment)', 'Sent to the tracker (added as Needs Review)']);
+  assert.deepEqual(env.queueRows().map(r => r[12]), ['Sent to the tracker (Sure yes: added as Needs Assignment)', 'Sent to the tracker (Sure no: waits in Job Suggestions until a person sets yes)']);
   assert.ok(env.realSuggestions().every(r => r.length === 9));                                    // A to I only: never a worker, never Bot status / Bot time
   assert.ok(env.opened.length > n0 && env.opened.slice(n0).every(id => id === REAL_TRACKER));     // the test copy is not even opened
   assert.equal(env.outboxRows().length + env.handoffs().length + env.gcRows().length, 0);
   assert.deepEqual(env.trackerWrites, []);
 });
 
-test('Dec 14. An email row without its Gmail link goes in as Sure "no" (Needs Review); Office chat and Square rows need no link', () => {
+test('Dec 14. An email row without its Gmail link goes in as Sure "no" (waits, not added); Office chat and Square rows need no link', () => {
   const env = real();
   env.queue({ client: 'A', address: '1 Elm St', trade: 'Cleaning', from: 'Nick', link: '' });
   env.queue({ client: 'A', address: '2 Elm St', trade: 'Cleaning', from: 'Nick', link: 'https://evil.example/x' });
@@ -835,6 +835,15 @@ test('Dec 14. checkFullTurnsBot: one email per change (stopped, problem, ok), re
   delete env.props.SUGGEST_TRACKER_ID;
   assert.equal(env.api.checkFullTurnsBot(), 'SUGGEST_TRACKER_ID not set');                         // never falls back to the test copy
   env.props.SUGGEST_TRACKER_ID = REAL_TRACKER;
+});
+
+test('Dec 14. testFullTurnsAlert sends ONE test email to ALERT_TO (several addresses, comma-separated, are passed as they are)', () => {
+  const env = makeEnv({ mode: 'OFF', suggest: true }); all.push(env);
+  env.props.ALERT_TO = 'a@example.com, b@example.com';
+  env.api.testFullTurnsAlert();
+  assert.deepEqual(plain(env.mails), [{ to: 'a@example.com, b@example.com', subject: 'TEST: Full Turns bot alert', body: 'This is only a test. Alerts about the Full Turns bot will arrive here.' }]);
+  assert.equal(env.props.FT_BOT_STATE, undefined);                                                 // the test does not change the alert state
+  assert.deepEqual(env.trackerWrites, []);
 });
 
 test('17. After the whole test: only the TEST COPY was opened, plus the real tracker where SUGGEST_TRACKER_ID is set (Job Suggestions only)', () => {
