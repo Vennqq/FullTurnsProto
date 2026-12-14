@@ -424,7 +424,7 @@ test('The tracker is read only except ONE door that appends 9 cells (A to I) to 
   const read = door.slice(door.indexOf('function readTrackerTab'), door.indexOf('const APPEND_TABS'));
   const append = door.slice(door.indexOf('function appendTrackerRow'));
   const WRITE = /\.(set|append|insert|delete|clear|sort|copyTo|moveTo|protect|hide|getRange|duplicate|rename)\w*\(/;
-  assert.ok(!WRITE.test(read.replace('getDataRange().getDisplayValues()', '')));
+  assert.ok(!WRITE.test(read.replace('getDataRange().getValues()', '').replace('getDataRange().getDisplayValues()', '')));
   assert.ok(!WRITE.test(door.slice(0, door.indexOf('function readTrackerTab')).replace(/P\(\)\.setProperty/g, '')));
   assert.ok(!WRITE.test(append.replace('sh.appendRow(row)', '')), 'appendTrackerRow may only appendRow');
   assert.ok(append.includes('.slice(0, 9)') && append.includes('while (row.length < 9)'));
@@ -433,8 +433,9 @@ test('The tracker is read only except ONE door that appends 9 cells (A to I) to 
   assert.equal((src.match(/trackerBook\(/g) || []).length, 3);       // defined, used by readTrackerTab and appendTrackerRow only
   assert.deepEqual(src.match(/appendTrackerRow\([^,)]*/g), ['appendTrackerRow(tab', "appendTrackerRow('GC Reports'", "appendTrackerRow('Job Suggestions'"]);
   assert.deepEqual(src.match(/readTrackerTab\([^)]*'suggest'\)/g), ["readTrackerTab(null, false, 'suggest')"]);   // setup() title only
-  assert.deepEqual(src.match(/trackerJobs\('suggest'\)/g), ["trackerJobs('suggest')"]);    // the only reader of the real tracker
-  assert.ok(src.includes("const SUGGEST_READ_TABS = ['Work Orders', 'Finished'];") && append.includes("trackerBook(tab === 'Job Suggestions' ? 'suggest' : '')"));
+  assert.deepEqual(src.match(/trackerJobs\('suggest'\)/g), ["trackerJobs('suggest')"]);    // the only reader of the real tracker's jobs
+  assert.deepEqual(src.match(/readTrackerTab\('[^']*', true, 'suggest', true\)/g), ["readTrackerTab('Bot Status', true, 'suggest', true)"]);   // Dec 14: checkFullTurnsBot
+  assert.ok(src.includes("const SUGGEST_READ_TABS = ['Work Orders', 'Finished', 'Bot Status'];") && append.includes("trackerBook(tab === 'Job Suggestions' ? 'suggest' : '')"));
   const env = makeEnv(); all.push(env);
   assert.throws(() => env.api.appendTrackerRow('Work Orders', ['x']), /may not write/);
   assert.throws(() => env.api.appendTrackerRow('Finished', ['x']), /may not write/);
@@ -690,7 +691,7 @@ test('Two trackers: "already in the tracker" is checked against the REAL tracker
   env.queue({ client: 'Autumn Columbia', address: '5317 Columbia Road', unit: 'K', trade: 'Flooring', from: 'Square #002208', link: '' });   // other client spelling
   env.queue({ client: 'Olive Tree', address: '9 Test Copy Ln', trade: 'Cleaning' });
   env.tick();
-  assert.deepEqual(env.queueRows().map(r => r[11] + ': ' + r[12]), ['Skipped: Already in the tracker', 'Skipped: Already in the tracker', 'Sent: Suggested to the admins']);
+  assert.deepEqual(env.queueRows().map(r => r[11] + ': ' + r[12]), ['Skipped: Already in the tracker', 'Skipped: Already in the tracker', 'Sent: Sent to the tracker (added as Needs Assignment)']);
   assert.deepEqual(env.realSuggestions().map(r => r[2]), ['9 Test Copy Ln']);
 });
 
@@ -769,13 +770,80 @@ test('setup() logs both tracker ids and creates the HQ "Email Log" tab (one row 
   assert.ok(old.logs.some(l => l.includes('(not set: suggestions go to TRACKER_ID)')));
 });
 
+/* ---------- Dec 14 (Adrian): no WhatsApp; suggestions are added to Work Orders automatically; Full Turns bot alert ---------- */
+const HOUR = 60 * 60 * 1000;
+test('Dec 14. setup() removes the WhatsApp trigger and installs only jobSuggestionsTick (5 min) and checkFullTurnsBot (30 min)', () => {
+  const env = real();
+  env.setMode('OFF');
+  assert.deepEqual(env.triggers.map(t => t.fn), ['trackerTick']);                                  // the Dec 11 install
+  env.api.setup(); env.api.setup();                                                                // twice: no duplicates
+  assert.deepEqual(plain(env.triggers.map(t => [t.fn, t.every])), [['jobSuggestionsTick', 5], ['checkFullTurnsBot', 30]]);
+  assert.ok(env.logs.some(l => l.includes('ALERT_TO: (NOT SET')));
+  assert.ok(env.logs.some(l => l.includes('WhatsApp posting: OFF')));
+  assert.equal(env.mails.length, 0);                                                               // no ALERT_TO: setup() does not try to email
+});
+
+test('Dec 14. jobSuggestionsTick sends queue rows with no WhatsApp at all: no tracker tick, no post, no handoff, no GC Reports', () => {
+  const env = makeEnv({ mode: 'OFF', suggest: true }); all.push(env);
+  const n0 = env.opened.length;                                                                    // makeEnv itself reads the test copy once
+  env.queue({ client: 'Olive Tree Management', address: '8963 Early April Way', unit: 'E', trade: 'Other', scope: 'Replace cracked window glass', from: 'Joe', sender: 'joe@olivetreemanagement.com' });
+  env.queue({ client: 'TriStar', address: '300 College Park Dr', unit: '108', trade: 'Other', scope: 'Unit turn, start date not set', from: 'Albert', sure: 'no' });
+  assert.equal(env.api.jobSuggestionsTick(), 'ok');
+  assert.deepEqual(plain(env.realSuggestions().map(r => [r[1], r[2], r[3], r[8]])), [
+    ['Olive Tree Management', '8963 Early April Way', 'E', 'yes'], ['TriStar', '300 College Park Dr', '108', 'no']]);
+  assert.deepEqual(env.queueRows().map(r => r[12]), ['Sent to the tracker (added as Needs Assignment)', 'Sent to the tracker (added as Needs Review)']);
+  assert.ok(env.realSuggestions().every(r => r.length === 9));                                    // A to I only: never a worker, never Bot status / Bot time
+  assert.ok(env.opened.length > n0 && env.opened.slice(n0).every(id => id === REAL_TRACKER));     // the test copy is not even opened
+  assert.equal(env.outboxRows().length + env.handoffs().length + env.gcRows().length, 0);
+  assert.deepEqual(env.trackerWrites, []);
+});
+
+test('Dec 14. An email row without its Gmail link goes in as Sure "no" (Needs Review); Office chat and Square rows need no link', () => {
+  const env = real();
+  env.queue({ client: 'A', address: '1 Elm St', trade: 'Cleaning', from: 'Nick', link: '' });
+  env.queue({ client: 'A', address: '2 Elm St', trade: 'Cleaning', from: 'Nick', link: 'https://evil.example/x' });
+  env.queue({ client: 'A', address: '3 Elm St', trade: 'Cleaning', from: 'Office chat', link: '', thread: '' });
+  env.tick();
+  assert.deepEqual(plain(env.realSuggestions().map(r => [r[2], r[6], r[8]])), [['1 Elm St', '', 'no'], ['2 Elm St', '', 'no'], ['3 Elm St', '', 'yes']]);
+  assert.match(env.queueRows()[0][12], /Sure set to no: no Gmail link/);
+});
+
+test('Dec 14. checkFullTurnsBot: one email per change (stopped, problem, ok), reads only the real tracker\'s "Bot Status", writes nothing there', () => {
+  const env = makeEnv({ mode: 'OFF', suggest: true }); all.push(env);
+  env.props.ALERT_TO = 'alerts@example.com';
+  const n0 = env.opened.length;
+  assert.equal(env.api.checkFullTurnsBot(), 'no Bot Status tab');                                  // Adrian's "if (!sh) return"
+  env.botStatus(Date.now() - 5 * 60 * 1000);
+  assert.equal(env.api.checkFullTurnsBot(), 'ok'); assert.equal(env.mails.length, 0);             // ok → ok: nothing
+  env.botStatus(Date.now() - 2 * HOUR);
+  env.api.checkFullTurnsBot(); env.api.checkFullTurnsBot();                                        // stopped, twice: ONE email
+  assert.deepEqual(plain(env.mails.map(m => [m.to, m.subject])), [['alerts@example.com', 'Full Turns bot: stopped']]);
+  assert.match(env.mails[0].body, /has not checked in for over an hour/);
+  env.botStatus(Date.now(), 'Google login expired');
+  env.api.checkFullTurnsBot();
+  assert.equal(env.mails[1].subject, 'Full Turns bot: problem'); assert.match(env.mails[1].body, /Google login expired$/);
+  env.botStatus(Date.now(), '');
+  env.api.checkFullTurnsBot(); env.api.checkFullTurnsBot();
+  assert.deepEqual(env.mails.map(m => m.subject), ['Full Turns bot: stopped', 'Full Turns bot: problem', 'Full Turns bot: ok']);
+  env.botStatus('');                                                                               // B2 empty = stopped
+  env.api.checkFullTurnsBot();
+  assert.equal(env.mails[3].subject, 'Full Turns bot: stopped');
+  assert.equal(env.props.FT_BOT_STATE, 'stopped');
+  assert.deepEqual(env.realTabsUsed, ['Bot Status']);
+  assert.deepEqual(env.opened.slice(n0).filter(id => id !== REAL_TRACKER), []);
+  assert.deepEqual(env.trackerWrites, []);
+  delete env.props.SUGGEST_TRACKER_ID;
+  assert.equal(env.api.checkFullTurnsBot(), 'SUGGEST_TRACKER_ID not set');                         // never falls back to the test copy
+  env.props.SUGGEST_TRACKER_ID = REAL_TRACKER;
+});
+
 test('17. After the whole test: only the TEST COPY was opened, plus the real tracker where SUGGEST_TRACKER_ID is set (Job Suggestions only)', () => {
   assert.ok(all.length > 10);
   for (const env of all) {
     const allowed = env.props.SUGGEST_TRACKER_ID ? [TEST_COPY, REAL_TRACKER] : [TEST_COPY];
     assert.ok(env.opened.every(id => allowed.includes(id)), 'opened ' + env.opened.join(','));
     assert.ok(env.props.TRACKERS_OPENED.split(',').every(id => allowed.includes(id)), env.props.TRACKERS_OPENED);
-    assert.ok(env.realTabsUsed.every(t => ['Work Orders', 'Finished', 'Job Suggestions'].includes(t)), env.realTabsUsed.join(','));
+    assert.ok(env.realTabsUsed.every(t => ['Work Orders', 'Finished', 'Job Suggestions', 'Bot Status'].includes(t)), env.realTabsUsed.join(','));
     if (!env.props.SUGGEST_TRACKER_ID) assert.deepEqual(env.realTabsUsed, []);
     assert.deepEqual(env.trackerWrites, []);
   }

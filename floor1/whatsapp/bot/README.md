@@ -1,5 +1,7 @@
 # Floor 1 WhatsApp Manager
 
+> **Dec 14, 2026 (Adrian): NO WHATSAPP.** The Railway service is shut down on purpose and HQ Config `WHATSAPP_POSTING` = OFF. Run `setup()` once after installing this Code.gs: it removes the 1-minute `trackerTick` trigger (posts, GC Reports, board fill) and installs only `jobSuggestionsTick` (every 5 min: HQ "Job Suggestions Queue" → the real tracker's "Job Suggestions") and `checkFullTurnsBot` (every 30 min: reads the real tracker's "Bot Status" B2/B3 and emails Script Property `ALERT_TO` once per change: stopped / problem / ok). The Full Turns bot adds Job Suggestions rows to Work Orders automatically (Sure yes = Needs Assignment, Sure no = Needs Review); an email row without its Gmail link is forced to Sure no. Floor 1 never suggests a worker. The WhatsApp sections below describe code that is still in the file but no longer scheduled.
+
 Links a spare WhatsApp account (like WhatsApp Web) to the Floor 1 HQ sheet. Built to "FLOOR 1 ↔ FULL TURNS BOT: FULL INSTRUCTIONS" (Dec 11, 2026, with the Dec 11 update: Waiting steps, Finished tab, GC Reports, Job Suggestions). If that document and this code disagree, the document wins; tell Adrian.
 
 - Reads the tracker's Work Orders and Finished tabs every minute and posts fixed-template job notices in ONE group.
@@ -27,6 +29,7 @@ Fills EMPTY boxes on the Floor 1 Boards; never overwrites what a person typed. A
 | `ADMINS` | `Adrian:digits, Venn:digits, David:digits` |
 | `SCRIPT_KEY` | same as Railway `SCRIPT_KEY` |
 | `UPLOAD_FOLDER_ID` | Drive folder for uploads |
+| `ALERT_TO` | (Dec 14) the address `checkFullTurnsBot` emails when the Full Turns bot stops or reports a problem |
 
 HQ Config `WHATSAPP_POSTING` = OFF / DRY_RUN / ON (missing = DRY_RUN, anything else = OFF). `SAFE_PHRASES` is edited by admins only.
 Run `setup()` once: it logs the tracker title, group, admins, mode and every tracker ID ever opened, then installs the 1-minute `trackerTick`.
@@ -60,4 +63,4 @@ Unofficial WhatsApp client (Baileys): WhatsApp may ban the number. Keep volume l
 | Changes needed in the tracker → Handoff to an admin | `act()` |
 
 ## Tests
-`npm test` runs the spec's 27 cases, the 4 anti-spam cases (plus a dropped-send check) and 9 extra checks against a fake TEST COPY (42 tests, incl. a job with no address yet). Plus 8 board-fill tests (50 in all). Last run: `test/LAST_RUN.txt`.
+`npm test` runs 69 tests (Dec 14): the spec cases, anti-spam, board fill, two trackers, and 4 Dec 14 tests (setup() triggers, suggestions without WhatsApp, email link → Sure no, checkFullTurnsBot alerts). Last run: `test/LAST_RUN.txt`.

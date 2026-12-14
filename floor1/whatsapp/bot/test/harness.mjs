@@ -96,7 +96,8 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
   const props = { SCRIPT_KEY: 'k', TRACKER_ID: TEST_COPY, GROUP_ID: group, ...(suggest ? { SUGGEST_TRACKER_ID: REAL_TRACKER } : {}),
     ADMINS: Object.entries(admins).map(([n, p]) => n + ':' + p).join(', ') };
   let trackerBroken = false, realBroken = false;
-  const logs = [];
+  const logs = [], mails = [];
+  const triggers = [{ fn: 'trackerTick', every: 1, getHandlerFunction: () => 'trackerTick' }];   // what the Dec 11 setup() installed
   const pad = n => String(n).padStart(2, '0');
   // fake Drive: files live in folders by id
   const drive = { files: {}, n: 0 };
@@ -118,11 +119,16 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
     DriveApp: { getFolderById: id => folderObj(id), createFile: b => mkFile(b, 'root'), getFileById: id => { if (!drive.files[id]) throw new Error('no file'); return drive.files[id]; }, getRootFolder: () => folderObj('root') },
     ContentService: { createTextOutput: t => ({ setMimeType: () => t }), MimeType: { JSON: 'json' } },
     Logger: { log: m => logs.push(String(m)) },
-    ScriptApp: { getProjectTriggers: () => [], newTrigger: () => ({ timeBased: () => ({ everyMinutes: () => ({ create: () => {} }) }) }) },
+    ScriptApp: {
+      getProjectTriggers: () => triggers.slice(),
+      deleteTrigger: t => { const i = triggers.indexOf(t); if (i !== -1) triggers.splice(i, 1); },
+      newTrigger: fn => ({ timeBased: () => ({ everyMinutes: m => ({ create: () => { const t = { fn, every: m, getHandlerFunction: () => fn }; triggers.push(t); return t; } }) }) }),
+    },
+    MailApp: { sendEmail: (to, subject, body) => { if (!to) throw new Error('Invalid argument: recipient'); mails.push({ to, subject, body }); } },
   };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(CODE_PATH, 'utf8') +
-    '\n;globalThis.__api = { incoming, outbox, trackerTick, gate, unsafeReasons, postingMode, syncMembers, streetOnly, appendTrackerRow, setStatus, markSent, readTrackerTab, setup };', ctx);
+    '\n;globalThis.__api = { incoming, outbox, trackerTick, gate, unsafeReasons, postingMode, syncMembers, streetOnly, appendTrackerRow, setStatus, markSent, readTrackerTab, setup, jobSuggestionsTick, checkFullTurnsBot };', ctx);
   const api = ctx.__api;
   const cols = { wo: 0, client: 2, address: 3, unit: 4, scope: 5, trade: 6, worker: 7, status: 9, scheduled: 10, completed: 11, notes: 15, botNotes: 16 };
   const wo = tr.getSheetByName('Work Orders').rows;
@@ -130,7 +136,12 @@ export function makeEnv({ mode = 'ON', workers, safePhrases = '', admins = ADMIN
   let n = 0;
   const env = {
     api, hq, tr, real, realTabsUsed, props, opened, trackerWrites, drive,
-    logs, breakReal: v => { realBroken = v; },
+    logs, mails, triggers, breakReal: v => { realBroken = v; },
+    /** Adrian's "Bot Status" tab in the real tracker: B2 = last check (ms), B3 = problem text */
+    botStatus: (last, problem = '') => { real.tabs['Bot Status'] = new Sheet('Bot Status', [['Key', 'Value'], ['Last check', last], ['Problem', problem]]);
+      const sh = real.tabs['Bot Status']; const gr = sh.getRange.bind(sh);
+      sh.appendRow = () => trackerWrites.push('REAL Bot Status: appendRow');
+      sh.getRange = (...a) => { const r = gr(...a); return { ...r, setValues: () => trackerWrites.push('REAL Bot Status: setValues'), setValue: () => trackerWrites.push('REAL Bot Status: setValue') }; }; },
     realSuggestions: () => real.tabs['Job Suggestions'].rows.slice(1),
     /** add a row to the REAL tracker's Work Orders (or Finished) */
     addRealRow: (f, tab = 'Work Orders') => { const r = Array(17).fill(''); for (const [k, v] of Object.entries(f)) r[cols[k]] = v; real.tabs[tab].rows.push(r); },

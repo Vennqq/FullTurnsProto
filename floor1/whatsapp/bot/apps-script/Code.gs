@@ -28,9 +28,18 @@
  *  ADMINS       Adrian:15551234567, Venn:15557654321, David:15550000000   (phone digits with country code)
  *  SCRIPT_KEY   created by setup(); same value in Railway
  *  UPLOAD_FOLDER_ID  optional Drive folder for WhatsApp uploads
+ *  ALERT_TO     (Dec 14) the address checkFullTurnsBot emails when the Full Turns bot stops or reports a problem
  *
  * BOARD FILL (Floor 1 HQ "Work Orders" only, see boardFill()): fills EMPTY boxes on the Floor 1 Boards from what this
  * manager sees (workers, date started, photos into the job's Drive folder) and proposes "Done?" for David to confirm.
+ *
+ * DEC 14 PLAN (Adrian): NO WHATSAPP AT ALL. The Railway service is shut down on purpose and HQ Config WHATSAPP_POSTING
+ * is OFF. setup() removes the 1-minute trackerTick trigger (posts, GC Reports, board fill) and installs only:
+ *  - jobSuggestionsTick every 5 minutes: the Job Suggestions Queue → the real tracker's "Job Suggestions" (suggestTick).
+ *    The Full Turns bot adds those rows to Work Orders AUTOMATICALLY (Sure yes = Needs Assignment, Sure no = Needs Review).
+ *  - checkFullTurnsBot every 30 minutes: reads the real tracker's "Bot Status" (B2 last check in ms, B3 problem) and
+ *    emails ALERT_TO once per change (stopped / problem / ok). Read only.
+ * The WhatsApp code below stays in the file but nothing calls it on a schedule. Floor 1 never suggests or fills a worker.
  */
 
 const TZ = 'America/New_York';
@@ -106,16 +115,18 @@ function trackerBook(which) {
   }
   return SpreadsheetApp.openById(id);
 }
-/** The only tabs Floor 1 may read in the Job Suggestions tracker ("already in the tracker" check). */
-const SUGGEST_READ_TABS = ['Work Orders', 'Finished'];
-/** Read door. Returns plain values; no Range or Sheet object ever leaves. optional: a missing tab gives [] ("Finished" is being added). */
-function readTrackerTab(tab, optional, which) {
+/** The only tabs Floor 1 may read in the Job Suggestions tracker ("already in the tracker" check; "Bot Status" for
+ *  checkFullTurnsBot, Dec 14). */
+const SUGGEST_READ_TABS = ['Work Orders', 'Finished', 'Bot Status'];
+/** Read door. Returns plain values; no Range or Sheet object ever leaves. optional: a missing tab gives [] ("Finished" is being added).
+ *  raw: the cell values (numbers stay numbers) instead of the text shown. */
+function readTrackerTab(tab, optional, which, raw) {
   if (which === 'suggest' && tab !== null && SUGGEST_READ_TABS.indexOf(tab) === -1) throw new Error('Floor 1 may not read the Job Suggestions tracker tab: ' + tab);
   const book = trackerBook(which);
   if (tab === null) return String(book.getName());               // title only (setup log)
   const sh = book.getSheetByName(tab);
   if (!sh) { if (optional) return []; throw new Error('Tracker tab missing: ' + tab); }
-  return sh.getDataRange().getDisplayValues().map(r => r.slice());
+  return (raw ? sh.getDataRange().getValues() : sh.getDataRange().getDisplayValues()).map(r => r.slice());
 }
 const APPEND_TABS = ['GC Reports', 'Job Suggestions'];
 /** The ONLY write to a tracker (hard rule 1, two exceptions: sections 7b and 7c): append ONE new row, columns A to I,
@@ -739,7 +750,9 @@ function repost(wo) {
  * A "?" anywhere in C, D or E marks a guess: it is removed and Sure becomes "no".
  * This code checks every row and copies it to the "Job Suggestions" tab (A to I only) of SUGGEST_TRACKER_ID (the real
  * tracker) through appendTrackerRow. The "already in the tracker" check reads that tracker's Work Orders + Finished.
- * Adrian's bot then sends the admins ➕ Add / 🚫 Ignore cards; nothing becomes a job without an admin's tap. */
+ * Dec 14 (Adrian): the Full Turns bot adds every Job Suggestions row to Work Orders AUTOMATICALLY, with no admin tap:
+ * Sure yes → Needs Assignment, Sure no → Needs Review. So accuracy matters more: one row per address + unit, a street
+ * address is required, anything guessed or an email row without its email link → Sure no. Never a worker. */
 const TRADES = ['Paint/Punch', 'Cleaning', 'Flooring', 'Refinish', 'Other'];
 const QUEUE_HEAD = ['Time', 'Client', 'Property Address', 'Unit', 'Trade', 'Scope', 'Email link', 'From', 'Sure', 'Sender email', 'Gmail thread id', 'Status', 'Result'];
 /** HQ "Email Log" (one-week accuracy trial, Adrian Dec 12): the Email Manager writes one row per client email it reads. */
@@ -810,7 +823,7 @@ function suggestTick(mainJobs) {
     if (/@([a-z0-9-]+\.)*appfolio\.(com|us)\b/.test(sender) || /appfolio/i.test(raw(1))) { set('Skipped', 'AppFolio email: the Full Turns bot owns it'); continue; }
     const street = streetOnly(s.address);
     if (!/^\d{1,6}[A-Za-z]?\s+[A-Za-z]/.test(street)) {
-      handoff('Task Master', 'Job suggestion: no street address', '', 'A job suggestion' + (from ? ' (from ' + from + ')' : '') + ' has no street address (' + (s.client || 'client unknown') + '). Ask an admin in HQ for the address, then queue it again.', [s.client, from, digits(from)]);
+      handoff('Task Master', 'Job suggestion: no street address', '', 'A job suggestion' + (from ? ' (from ' + from + ')' : '') + ' has no street address (' + (s.client || 'client unknown') + '). Owner task: ask for the street address (house number + street), then queue it again.', [s.client, from, digits(from)]);
       set('Blocked', 'No street address: sent to Task Master'); continue;
     }
     if ((s.address.match(/\b\d{1,6}[A-Za-z]?\s+[A-Za-z]{2,}/g) || []).length > 1) {
@@ -823,14 +836,50 @@ function suggestTick(mainJobs) {
     if (earlier) { set('Skipped', 'Already suggested'); continue; }
     const scope = cleanScope(r[5], [houseNo({ street: street }), STREET_OK.test(street) ? street : '', s.unit].filter(Boolean).concat(safePhrases()));
     const link = /^https:\/\/mail\.google\.com\/[^\s"'<>]{1,300}$/.test(raw(6).trim()) ? raw(6).trim() : '';
-    const unsure = guessed || !s.trade || (unitIn && !s.unit);                             // anything guessed or dropped → not sure
+    const fromEmail = from !== 'Office chat' && !/^Square #/.test(from);                     // Dec 14: an email row must carry its link
+    const noLink = fromEmail && !link;
+    const unsure = guessed || !s.trade || (unitIn && !s.unit) || noLink;                   // anything guessed, dropped or unlinked → not sure
     const sure = !unsure && raw(8).trim().toLowerCase() === 'yes' ? 'yes' : 'no';
     const ok = appendTrackerRow('Job Suggestions', [fmt(new Date()), s.client, s.address, s.unit, s.trade, scope.text, link, from, sure]);
     if (!ok) { set('New', 'Tracker has no "Job Suggestions" tab yet: will retry'); return 'no tab'; }
-    set('Sent', 'Suggested to the admins' + (sure === 'no' && raw(8).trim().toLowerCase() === 'yes' ? ' (Sure set to no: guessed or unclear field)' : '') + (scope.removed ? '; ' + scope.removed + ' unsafe part(s) of the scope removed' : ''));
+    set('Sent', 'Sent to the tracker (added as ' + (sure === 'yes' ? 'Needs Assignment' : 'Needs Review') + ')'
+      + (sure === 'no' && raw(8).trim().toLowerCase() === 'yes' ? ' (Sure set to no: ' + (noLink ? 'no Gmail link' : 'guessed or unclear field') + ')' : '')
+      + (scope.removed ? '; ' + scope.removed + ' unsafe part(s) of the scope removed' : ''));
   }
   return 'ok';
 }
+/** Dec 14: the Job Suggestions run on its own trigger (no WhatsApp, no trackerTick). Reads only the real tracker. */
+function jobSuggestionsTick() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return 'busy';
+  try { return suggestTick(null); } finally { lock.releaseLock(); }
+}
+
+/** Dec 14 (Adrian): alert when the Full Turns bot stops. The bot writes its last check time in the real tracker's
+ *  "Bot Status" tab (B2 = time in milliseconds, B3 = problem text). Every 30 minutes; one email per change, no spam.
+ *  Adrian's function, unchanged except that the tracker is read through the read-only door (readTrackerTab) like every
+ *  other tracker read, so the "tracker opened in one place only" safety test still holds. It writes nothing there. */
+function checkFullTurnsBot() {
+  const props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('SUGGEST_TRACKER_ID')) return 'SUGGEST_TRACKER_ID not set';
+  const rows = readTrackerTab('Bot Status', true, 'suggest', true);
+  if (!rows.length) return 'no Bot Status tab';                       // = Adrian's "if (!sh) return"
+  const cell = (r, c) => (rows[r - 1] || [])[c - 1];
+  const last = Number(cell(2, 2));
+  const problem = String(cell(3, 2) || '').trim();
+  const stopped = !last || Date.now() - last > 60 * 60 * 1000;
+  const state = stopped ? 'stopped' : problem ? 'problem' : 'ok';
+  if (state === (props.getProperty('FT_BOT_STATE') || 'ok')) return state;   // one email per change, no spam
+  const text = {
+    stopped: 'The Full Turns bot has not checked in for over an hour. AppFolio work orders are NOT being added. Check Railway first (is it paid and running?), then the Google login.',
+    problem: 'The Full Turns bot is running but reports a problem: ' + problem,
+    ok: 'The Full Turns bot is working again.',
+  }[state];
+  MailApp.sendEmail(props.getProperty('ALERT_TO'), 'Full Turns bot: ' + state, text);
+  props.setProperty('FT_BOT_STATE', state);
+  return state;
+}
+
 /** HQ tabs the agents write for Job Suggestions; created with their header if missing (setup()). */
 function ensureHqTab(name, head) {
   const sh = HQ().getSheetByName(name) || HQ().insertSheet(name);
@@ -1128,20 +1177,25 @@ function rememberNamedJob(m, inGroup) {
   if (waiting.length) fileToJob(x, waiting, who);
 }
 
-/** Run once from the editor. Logs both trackers and the group, and every tracker id ever opened (test 17: the test copy
- *  and, once SUGGEST_TRACKER_ID is set, the real tracker; nothing else). */
+/** Run once from the editor. Dec 14: removes the WhatsApp trigger (trackerTick) and installs only jobSuggestionsTick
+ *  (every 5 minutes) and checkFullTurnsBot (every 30 minutes). Logs both trackers and every tracker id ever opened
+ *  (test 17: the test copy and, once SUGGEST_TRACKER_ID is set, the real tracker; nothing else). */
+const TRIGGERS = { jobSuggestionsTick: 5, checkFullTurnsBot: 30 };
 function setup() {
   HQ().getName(); DriveApp.getRootFolder();
   const p = P();
-  if (!prop('SCRIPT_KEY')) p.setProperty('SCRIPT_KEY', Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, ''));
-  if (!prop('UPLOAD_FOLDER_ID')) p.setProperty('UPLOAD_FOLDER_ID', '1fQdUn7freAuZ4HL6Q83QHEycQzDnk2de');
-  p.setProperty('RESNAPSHOT', 'setup() run');                      // a restart: the first tick is a silent snapshot
-  if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'trackerTick')) ScriptApp.newTrigger('trackerTick').timeBased().everyMinutes(1).create();
+  p.setProperty('RESNAPSHOT', 'setup() run');                      // if trackerTick is ever turned back on: a silent snapshot first
+  const triggers = ScriptApp.getProjectTriggers();
+  triggers.filter(t => t.getHandlerFunction() === 'trackerTick').forEach(t => ScriptApp.deleteTrigger(t));
+  Object.keys(TRIGGERS).forEach(fn => {
+    if (!triggers.some(t => t.getHandlerFunction() === fn)) ScriptApp.newTrigger(fn).timeBased().everyMinutes(TRIGGERS[fn]).create();
+  });
+  Logger.log('Triggers: trackerTick (WhatsApp) removed; jobSuggestionsTick every 5 min; checkFullTurnsBot every 30 min');
+  Logger.log('ALERT_TO: ' + (prop('ALERT_TO') || '(NOT SET: checkFullTurnsBot cannot email)') + ' | Full Turns bot state: ' + (prop('FT_BOT_STATE') || 'ok'));
   Logger.log('TRACKER_ID (everything: tracker reads, posts, GC Reports, board fill): ' + (prop('TRACKER_ID') || '(not set)') + (prop('TRACKER_ID') ? ' = "' + readTrackerTab(null) + '"' : ''));
   Logger.log('SUGGEST_TRACKER_ID (Job Suggestions only: append A-I; read Work Orders + Finished): ' + (prop('SUGGEST_TRACKER_ID') ? prop('SUGGEST_TRACKER_ID') + ' = "' + readTrackerTab(null, false, 'suggest') + '"' : '(not set: suggestions go to TRACKER_ID)'));
   Logger.log('HQ tabs ready: ' + ensureHqTab('Job Suggestions Queue', QUEUE_HEAD) + ', ' + ensureHqTab('Email Log', EMAIL_LOG_HEAD));
-  Logger.log('GROUP_ID: ' + (prop('GROUP_ID') || '(not set)') + ' | ADMINS: ' + Object.values(admins()).join(', ') + ' | Posting: ' + postingMode());
+  Logger.log('WhatsApp posting: ' + postingMode() + ' (Dec 14 plan: must be OFF)');
   Logger.log('Trackers ever opened by this script: ' + (prop('TRACKERS_OPENED') || 'none'));
-  Logger.log('SCRIPT_KEY for Railway: ' + prop('SCRIPT_KEY'));
-  if (prop('TRACKER_ID')) Logger.log('First tracker read: ' + trackerTick());
+  Logger.log('First Job Suggestions run: ' + jobSuggestionsTick() + ' | Full Turns bot: ' + (prop('ALERT_TO') ? checkFullTurnsBot() : 'not checked (set ALERT_TO first)'));
 }
