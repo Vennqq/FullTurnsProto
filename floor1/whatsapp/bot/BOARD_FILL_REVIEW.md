@@ -16,7 +16,7 @@ It writes to one sheet only: **"00 Floor 1 HQ"** (`1LrDMPeFNaXe7nHtgZjwxiE0jsHE_
 | L Docs Status | Partial (only from Missing / empty) | after photos are filed |
 | U Last Updated, V Updated By | time, "WhatsApp Manager" | each write |
 
-**Photos:** photos and videos that an admin or a worker (listed in tracker Workers) sends **in the Floor 1 group (GROUP_ID)** are moved from the Drive folder "WhatsApp Uploads" into the job's Drive Folder (HQ column P). The caption (WO # or house number + street, e.g. "2501 Woodland") picks the job. **Only open HQ rows are matched**: rows with Status Completed, Invoiced, Past Finished or Cancelled are skipped, so a repeat address never reaches an old job's folder. A photo with no caption uses the last job that person named in the group in the past 30 minutes, but only if that job is still open and, for a worker, their name is in its Assigned Workers (column J). The WhatsApp Inbox note then says "filed in <WO> by last named job" so a misfile is easy to spot. A job is used only when exactly one open HQ row fits. Otherwise the photo stays in WhatsApp Uploads.
+**Photos:** photos and videos that **anyone** sends **in the Floor 1 group (GROUP_ID)** (admins, workers, and since Dec 13 any other group member) are moved from the Drive folder "WhatsApp Uploads" into the job's Drive Folder (HQ column P). The caption (WO # or house number + street, e.g. "2501 Woodland") picks the job. **Only open HQ rows are matched**: rows with Status Completed, Invoiced, Past Finished or Cancelled are skipped, so a repeat address never reaches an old job's folder. A photo with no caption uses the last job that person named in the group in the past 30 minutes, but only if that job is still open and, for a worker, their name is in its Assigned Workers (column J). The WhatsApp Inbox note then says "filed in <WO> by last named job" so a misfile is easy to spot. A job is used only when exactly one open HQ row fits. Otherwise the photo stays in WhatsApp Uploads.
 
 **WhatsApp source:** only messages in the one Floor 1 group (Script Property `GROUP_ID`, which must equal Railway `GROUP_ID`). Private chats and other groups are never used for board fill. They are still only logged in WhatsApp Inbox, the same as before.
 
@@ -24,7 +24,7 @@ The board's own invoice fill (Invoice #, Invoice Status, Amount from the HQ Invo
 
 ## Rules it keeps (checked by tests)
 - **The tracker is never written** apart from the existing door: one 9-cell row appended to GC Reports or Job Suggestions. Board fill doesn't use that door. It only reads the tracker's Work Orders, Finished and Workers tabs. Test: "The tracker is read only…" (static check plus a write trap on every tracker tab in every test) and `trackerWrites` is empty in the board tests.
-- **Floor 1 group only:** Board 7 checks that photos and text sent privately to the bot (even by David) do nothing, and that a stranger's photo in the group does nothing.
+- **Floor 1 group only:** Board 7 checks that photos and text sent privately to the bot (even by David) do nothing (strangers included). Board 13 checks that any group member's photos and videos are filed.
 - **No codes, phone numbers or prices are copied:** board fill never copies message text. It writes only worker names (from the tracker), dates, fixed words and the photo files. Board 10 sends "lockbox 4521, 443-555-0199, $350 / $1,300" in a caption and a message, and checks that none of it appears in HQ Work Orders or the Audit Log.
 - **Switch:** HQ Config `BOARD_FILL` = OFF / DRY_RUN / ON (missing = DRY_RUN, anything else = OFF). Board 9 checks that DRY_RUN changes nothing in HQ Work Orders (not even the W header) and moves no photo, and that OFF writes nothing at all.
 
@@ -43,7 +43,7 @@ Photos sent before a caption (an album) still wait up to 10 minutes and are file
 4. Tracker Completed → one Done?; none if HQ is already Completed; "Not yet" blocks it for the day.
 5. Captioned photo in the group → job's Drive folder, Docs Partial; following photos go to the same job.
 6. Album: photos sent before the caption wait 10 minutes and go with it; a message naming the WO # works too.
-7. Private chats, strangers, and two possible jobs (4409 Moravia, two units) → not filed until the unit is given.
+7. Private chats (anyone) and two possible jobs (4409 Moravia, two units) → not filed until the unit is given.
 8. A worker's photo in the group → filed.
 9. DRY_RUN / OFF switch.
 10. No codes, phones or prices copied.
@@ -54,3 +54,4 @@ Photos sent before a caption (an album) still wait up to 10 minutes and are file
 1. Install Code.gs from the approved commit into the HQ Apps Script.
 2. In HQ Config, add `BOARD_FILL` = `DRY_RUN`, then read the "Would ..." Audit Log rows for a day.
 3. Set `BOARD_FILL` = `ON`.
+13. Anyone in the Floor 1 group (not an admin, not in Workers): captioned photo, captioned video, uncaptioned video after naming a job, and a photo sent as a file → filed; a PDF and a private-chat photo → not filed.

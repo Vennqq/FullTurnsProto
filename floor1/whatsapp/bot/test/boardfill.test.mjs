@@ -99,11 +99,11 @@ test('Board 6. Album: photos before the caption wait, then go with it; a text na
   assert.equal(e.inFolder('FolderFontana01').length, 1);
 });
 
-test('Board 7. Not filed: anything sent privately to the bot (even by David), a stranger\'s photo, and "4409 Moravia" (two units) until the unit is given', () => {
+test('Board 7. Not filed: anything sent privately to the bot (even by David or a stranger), and "4409 Moravia" (two units) until the unit is given', () => {
   const e = env();
   photo(e, e.dm, DAVID, '2501 Woodland');
   photo(e, e.dm, '14105550101', '2501 Woodland');
-  photo(e, e.say, STRANGER, '2501 Woodland');
+  photo(e, e.dm, STRANGER, '2501 Woodland');
   e.dm(DAVID, '2501 Woodland');
   photo(e, e.say, DAVID);
   assert.equal(e.inFolder('FolderWoodland01').length, 0);
@@ -197,4 +197,22 @@ test('Board 12. Uncaptioned photo uses the remembered job only if it is still op
   photo(e, e.say, LUIS);
   assert.equal(e.inFolder('FolderWalbrook01').length, 3);
   assert.match(inboxNote(e), /not filed yet/);
+});
+
+test('Board 13. Anyone in the Floor 1 group (not an admin, not in Workers) can send photos and videos: filed by caption or by the job they just named; still never from a private chat', () => {
+  const e = env();
+  photo(e, e.say, STRANGER, '2501 Woodland');
+  assert.equal(e.inFolder('FolderWoodland01').length, 1, 'a group member\'s captioned photo is filed');
+  e.say(STRANGER, '2501 Woodland back room', { type: 'video', media: 'AAAA', mime: 'video/mp4' });
+  assert.equal(e.inFolder('FolderWoodland01').length, 2, 'a video is filed the same way');
+  e.say(STRANGER, '', { type: 'video', media: 'AAAA', mime: 'video/mp4' });
+  assert.equal(e.inFolder('FolderWoodland01').length, 3, 'no caption: the job they named in the last 30 minutes');
+  e.say(STRANGER, 'WO-4985-1', { type: 'document', media: 'AAAA', mime: 'image/jpeg', fileName: 'IMG_1.jpg' });
+  assert.equal(e.inFolder('FolderWalbrook01').length, 1, 'a photo sent as a file counts too');
+  e.say(STRANGER, 'WO-4985-1', { type: 'document', media: 'AAAA', mime: 'application/pdf', fileName: 'quote.pdf' });
+  assert.equal(e.inFolder('FolderWalbrook01').length, 1, 'other files are not moved');
+  photo(e, e.dm, STRANGER, '2501 Woodland');
+  assert.equal(e.inFolder('FolderWoodland01').length, 3, 'a private chat is never used');
+  assert.ok(e.audit().some(a => a[3] === 'F1-261209-03' && a[4] === 'Photos added' && String(a[7] || a.join(' ')).includes('group member')));
+  assert.deepEqual(e.trackerWrites, []);
 });

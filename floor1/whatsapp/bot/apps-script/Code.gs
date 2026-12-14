@@ -903,7 +903,7 @@ function saveMedia(m) {
  *                            Scheduled → Active, only in the same step that fills Date Started.
  *  - Suggestion (W)        ← "DONE|yyyy-MM-dd|why" when a worker says done or the tracker shows Completed / Invoiced / Paid.
  *                            The board shows "Done? Confirm"; David's click sets Completed. "Not yet" writes "NO|date".
- *  - Photos / videos       ← sent in the Floor 1 group (GROUP_ID) by an admin or a worker: moved into the job's Drive Folder (P),
+ *  - Photos / videos       ← sent in the Floor 1 group (GROUP_ID) by anyone in the group: moved into the job's Drive Folder (P),
  *                            Docs Status Missing → Partial. The job comes from the caption (WO # or house number + street),
  *                            or (no caption) the last job that sender named in the past 30 minutes, if it is still open and,
  *                            for a worker, they are in its Assigned Workers. Only open jobs (not Completed, Invoiced, Past
@@ -1041,16 +1041,20 @@ function boardFromWorker(j, kind, worker) {
 }
 
 /* ---------- photos ---------- */
-/** Who may file photos: an admin or a worker in Workers, and only in the Floor 1 group. '' = nobody. */
+/** Who may file photos / videos: ANYONE in the Floor 1 group (Dec 13, David: "photos and videos for anyone").
+ *  Admins and workers keep their names; anyone else is "G" + their number. Never a private chat or another group. '' = nobody. */
 function photoSender(m, inGroup) {
   if (!inGroup) return '';                                          // the Floor 1 group (GROUP_ID) only: never a private chat or another group
   const admin = adminName(m.fromJid) || adminName(m.fromAlt) || adminName(m.from);
   if (admin) return 'A' + admin;
-  let workers;
-  try { workers = trackerWorkers(); } catch (e) { return ''; }
-  const w = workerFor(m, workers);
-  return w ? 'W' + w : '';
+  let w = '';
+  try { w = workerFor(m, trackerWorkers()); } catch (e) { /* tracker unreadable: still a group member */ }
+  if (w) return 'W' + w;
+  const id = String(m.from || m.fromJid || '').split('@')[0].split(':')[0].replace(/\D/g, '');
+  return id ? 'G' + id : '';
 }
+/** How a sender shows in the Audit Log and the board's Updated By. */
+const whoLabel = who => who[0] === 'G' ? 'group member ' + who.slice(1) : who.slice(1);
 const memKey = who => 'PHOTOJOB_' + who.replace(/\W/g, '_');
 const waitKey = who => 'PHOTOWAIT_' + who.replace(/\W/g, '_');
 function remember(who, wo) { P().setProperty(memKey(who), JSON.stringify({ wo: String(wo).trim(), t: Date.now() })); }
@@ -1068,15 +1072,15 @@ function fileToJob(x, files, who, how) {
   const mode = boardMode();
   remember(who, x.r[HQC.wo]);
   if (mode !== 'ON') {
-    if (mode === 'DRY_RUN') audit('Work Order', x.r[HQC.wo], 'Would move photos', String(files.length), 'BOARD_FILL dry run. From ' + who.slice(1) + ' in the Floor 1 group; left in WhatsApp Uploads');
+    if (mode === 'DRY_RUN') audit('Work Order', x.r[HQC.wo], 'Would move photos', String(files.length), 'BOARD_FILL dry run. From ' + whoLabel(who) + ' in the Floor 1 group; left in WhatsApp Uploads');
     return ' | not filed (BOARD_FILL ' + mode + '), would go to ' + x.r[HQC.wo] + (how ? ' ' + how : '');
   }
   const folder = DriveApp.getFolderById(fid);
   files.forEach(f => f.moveTo(folder));
   const ch = {};
   if (blank(x.r[HQC.docs]) || String(x.r[HQC.docs]).trim() === 'Missing') ch.docs = 'Partial';
-  hqSet(x, ch, 'Photos from ' + who.slice(1) + ' in WhatsApp');
-  audit('Work Order', x.r[HQC.wo], 'Photos added', String(files.length), 'From ' + who.slice(1) + ' in WhatsApp, moved into the job\'s Drive folder' + (how ? ' (' + how + ')' : ''));
+  hqSet(x, ch, 'Photos from ' + whoLabel(who) + ' in WhatsApp');
+  audit('Work Order', x.r[HQC.wo], 'Photos added', String(files.length), 'From ' + whoLabel(who) + ' in WhatsApp, moved into the job\'s Drive folder' + (how ? ' (' + how + ')' : ''));
   remember(who, x.r[HQC.wo]);
   return ' | filed in ' + x.r[HQC.wo] + (how ? ' ' + how : '');
 }
@@ -1098,9 +1102,10 @@ function recalledJob(who, rows) {
   return x;
 }
 function photoFiling(m, file, inGroup) {
-  if (['image', 'video'].indexOf(m.type) === -1) return '';
+  const isPhotoOrVideo = ['image', 'video'].indexOf(m.type) !== -1 || (m.type === 'document' && /^(image|video)\//i.test(String(m.mime || '')));
+  if (!isPhotoOrVideo) return '';
   const who = photoSender(m, inGroup);
-  if (!who) return ' | not filed (not an admin or worker)';
+  if (!who) return ' | not filed (not sent in the Floor 1 group)';
   let rows;
   try { rows = hqOpenRows(); } catch (e) { return ' | not filed (HQ unreadable)'; }
   let x = m.text ? hqForText(m.text, rows) : null;
@@ -1112,7 +1117,7 @@ function photoFiling(m, file, inGroup) {
   P().setProperty(waitKey(who), JSON.stringify(list.slice(-30)));
   return ' | not filed yet: no open job named (put the WO # or street in the caption)';
 }
-/** A text naming one job ("2501 Woodland", "F1-261209-03") from an admin or worker: the next photos go there. */
+/** A text naming one job ("2501 Woodland", "F1-261209-03") from anyone in the Floor 1 group: the next photos go there. */
 function rememberNamedJob(m, inGroup) {
   const x = hqForText(m.text, hqOpenRows());
   if (!x) return;

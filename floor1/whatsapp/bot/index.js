@@ -27,7 +27,7 @@ const {
   AUTH_DIR = '/data/auth', PORT = 8080, GROUP_ID = '',
 } = process.env;
 const log = pino({ level: 'info' });
-const MAX_MEDIA = 8 * 1024 * 1024;           // 8 MB per file sent to Drive
+const MAX_MEDIA = 20 * 1024 * 1024;          // 20 MB per file sent to Drive (was 8 MB; raised Dec 13 so short videos fit)
 const OUTBOX_EVERY_MS = 60 * 1000;           // check approved messages every minute
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 /** Is this message for the bot? It tags the bot, or replies to one of the bot's messages. */
@@ -67,6 +67,7 @@ function realJid(key) {
 function unwrap(msg) {
   let m = msg.message || {};
   if (m.ephemeralMessage) m = m.ephemeralMessage.message;
+  if (m.viewOnceMessage) m = m.viewOnceMessage.message;
   if (m.viewOnceMessageV2) m = m.viewOnceMessageV2.message;
   if (m.documentWithCaptionMessage) m = m.documentWithCaptionMessage.message;
   return m || {};
